@@ -33,6 +33,7 @@
 #include <input/dvb/delivery/DiSEqc.h>
 
 #include <chrono>
+#include <cerrno>
 #include <thread>
 
 #include <stdio.h>
@@ -57,6 +58,9 @@ static constexpr unsigned int DEFAULT_DVR_BUFFER_SIZE       = 3;
 static constexpr unsigned int MAX_DVR_BUFFER_SIZE           = 3 * 10;
 static constexpr unsigned long MAX_WAIT_ON_LOCK_TIMEOUT     = 3500;
 static constexpr unsigned long DEFAULT_WAIT_ON_LOCK_TIMEOUT = 1000;
+// Maximum time to wait for data in 'isDataAvailable'. Keep this well below the 100 ms
+// in which the SAT>IP server must send (at least) an RTP packet when there is no data.
+static constexpr int DATA_POLL_TIMEOUT_MS                   = 50;
 
 // =============================================================================
 // -- Constructors and destructor ----------------------------------------------
@@ -263,7 +267,7 @@ bool Frontend::isDataAvailable() {
 	pfd.fd = _fd_dmx;
 	pfd.events = POLLIN;
 	pfd.revents = 0;
-	const int pollRet = ::poll(&pfd, 1, 100);
+	const int pollRet = ::poll(&pfd, 1, DATA_POLL_TIMEOUT_MS);
 	if (pollRet > 0) {
 		return (pfd.revents & POLLIN) == POLLIN;
 	} else if (pollRet < 0) {
@@ -289,7 +293,10 @@ bool Frontend::readTSPackets(mpegts::PacketBuffer& buffer) {
 			return true;
 		}
 	} else if (readSize < 0) {
-		SI_LOG_PERROR("Frontend: @#1, Error reading data..", _feID);
+		// No data available (yet) or interrupted is not an error, just try again later
+		if (errno != EAGAIN && errno != EINTR) {
+			SI_LOG_PERROR("Frontend: @#1, Error reading data..", _feID);
+		}
 	} else {
 		SI_LOG_ERROR("Frontend: @#1, Error reading data: 0 Bytes available..", _feID);
 	}

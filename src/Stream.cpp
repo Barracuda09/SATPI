@@ -39,6 +39,12 @@
 #include <algorithm>
 #include <thread>
 
+// SAT>IP (Protocol Specification, Media Transport): when no data is available the
+// server must nevertheless send an (empty) RTP packet at least every 100 ms.
+// After this interval (in microseconds) without any data we send a NULL TS packet.
+// It is below 100 ms to leave margin for the (poll) timing of the reader loop.
+static constexpr unsigned long NULL_PACKET_INTERVAL_US = 50 * 1000;
+
 
 // =============================================================================
 // -- Constructors and destructor ----------------------------------------------
@@ -58,7 +64,7 @@ Stream::Stream(input::SpDevice device, decrypt::dvbapi::SpClient decrypt) :
 		std::bind(&Stream::threadExecuteDeviceMonitor, this)),
 	_writeIndex(0),
 	_readIndex(0),
-	_sendInterval(100),
+	_sendInterval(NULL_PACKET_INTERVAL_US),
 	_signalLock(false) {
 	ASSERT(device);
 #ifdef LIBDVBCSA
@@ -444,9 +450,12 @@ void Stream::executeStreamClientWriter() {
 					_readIndex %= _tsBuffer.size();
 				}
 			} else if (intervalExeeded) {
+				// Nothing to send for a while, send a NULL packet (keep alive) and
+				// restart the interval, so we send at most one per interval.
 				for (const output::SpStreamClient &client : _streamClientVector) {
 					client->writeData(_tsEmpty);
 				}
+				_t1 = _t2;
 				break;
 			} else {
 				break;
