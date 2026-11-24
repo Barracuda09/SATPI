@@ -290,6 +290,7 @@ class Filter :
 		std::string _userPids;
 		const bool _enigmaTuner;
 		bool _emulatePIDSAll;
+		int _filterCAID;
 
 		// NEXUS (bcm7335): a demux session supports only ~32 pid channels.
 		// Base filters (0,1,16,17,18) already use 5, so cap auto-emulated

@@ -44,6 +44,7 @@ Filter::Filter() :
 	_pcr = std::make_shared<PCR>();
 	_sdt = std::make_shared<SDT>();
 	_userPids = "0,1,16,17,18";
+	_filterCAID = 0;
 
 	// NEXUS driver crashes (NULL deref in NEXUS_Recpump_AddPidChannel) on pid >= 0x2000
 	// Never send it to the driver; the demux still passes the full TS once any
@@ -66,6 +67,7 @@ void Filter::doAddToXML(std::string &xml) const {
 		ADD_XML_NUMBER_INPUT(xml, "emuTotalPIDBuget", _emuTotalPIDBuget, 5, 50);
 	}
 	ADD_XML_NUMBER_INPUT(xml, "emuPMTBudget", _emuPMTBudget, 1, 8);
+	ADD_XML_NUMBER_INPUT(xml, "filterCAID", _filterCAID, 0, 65535);
 
 	const SDT::Data sdtData = getSDTData()->getSDTDataFor(
 			getPMTData(0)->getProgramNumber());
@@ -109,6 +111,9 @@ void Filter::doFromXML(const std::string &xml) {
 	}
 	if (findXMLElement(xml, "emuPMTBudget.value", element)) {
 		_emuPMTBudget = std::stoi(element);
+	}
+	if (findXMLElement(xml, "filterCAID.value", element)) {
+		_filterCAID = std::stoi(element);
 	}
 }
 
@@ -311,14 +316,13 @@ void Filter::filterData(const FeID id, mpegts::PacketBuffer &buffer, const bool 
 								}
 								for (const auto& ecm : pmt->getECMPIDs()) {
 									if (ecm.ecmpid > 0 &&
+											(_filterCAID == 0 || ecm.caid == 0 || ecm.caid == _filterCAID) &&
 											!_pidTable.shouldPIDOpen(ecm.ecmpid) &&
 											!_pidTable.isPIDOpened(ecm.ecmpid) &&
 											_emuPidCount < _emuTotalPIDBuget) {
 										SI_LOG_INFO("Frontend: @#1, Emulate: Add ECM PID @#2", id, PID(ecm.ecmpid));
 										_pidTable.setPID(ecm.ecmpid, true);
 										++_emuPidCount;
-										// @TODO: We should probably only add the supported caID (for now we add first)
-										break;
 									}
 								}
 								const int pcrPid = pmt->getPCRPid();
