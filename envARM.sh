@@ -5,8 +5,10 @@
 #
 # CFLAGS as used for Vu+ uno 4K
 
-# ARM based Chips
-export CPU_FLAGS="-march=armv7-a -mtune=cortex-a15 -mfpu=neon-vfpv4"
+# ARM based Chips (Broadcom Brahma-B15, based on Cortex-A15: ARMv7-A with NEON, VFPv4 and
+# hardware integer divide (see 'idiva idivt' in /proc/cpuinfo). Needs a hard-float toolchain
+# (arm-linux-gnueabihf). Do NOT use this for ARMv7-A CPUs without hardware divide (like a Cortex-A9).
+export CPU_FLAGS="-mcpu=cortex-a15 -mfpu=neon-vfpv4 -mfloat-abi=hard"
 
 if [[ -n $1 && $1 = "gcc12" ]] ; then
   export CXXPREFIX=arm-linux-gnueabihf-

@@ -94,6 +94,16 @@ else
   LDFLAGS    += -rdynamic
 endif
 
+# Optional: Link Time Optimization (inlining across source files) and removal of unused
+# code/data. Use: 'make LTO=yes' (do a 'make clean' when switching). Needs a recent
+# compiler (use GCC 8 or newer), is not meant for the 'debug' builds.
+ifeq "$(LTO)" "yes"
+  CFLAGS     += -flto -ffunction-sections -fdata-sections
+  CFLAGS_OPT += -flto -ffunction-sections -fdata-sections
+  # The link step does the final code generation, so give it the same optimization level
+  LDFLAGS    += -flto -Wl,--gc-sections $(filter -O%,$(CFLAGS))
+endif
+
 # List of source to be compiled
 SOURCES = Version.cpp \
 	InterfaceAttr.cpp \
@@ -294,6 +304,7 @@ help:
 	@echo " - Make debug version for ENIGMA        :  make debug ENIGMA=yes"
 	@echo " - Make production version with DVBAPI  :  make LIBDVBCSA=yes"
 	@echo " - Make production version with DVBAPI  :  make speed LIBDVBCSA=yes"
+	@echo " - Make production version with LTO     :  make LIBDVBCSA=yes LTO=yes"
 	@echo " - Make PlantUML graph                  :  make plantuml"
 	@echo " - Make Doxygen docmumentation          :  make docu"
 	@echo " - Make Uncrustify Code Beautifier      :  make uncrustify"
