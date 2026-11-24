@@ -23,12 +23,15 @@
 #include <StringConverter.h>
 #include <socket/SocketClient.h>
 
+#include <cerrno>
 #include <chrono>
 #include <cstring>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include <arpa/inet.h>
+#include <poll.h>
 #include <sys/uio.h>
 #include <sys/socket.h>
 #include <sys/select.h>
@@ -186,24 +189,67 @@
 		if (_fd == -1) {
 			return false;
 		}
-		{
-			base::MutexLock lock(_mutex);
-			if (::writev(_fd, iov, iovcnt) != -1) {
-				return true;
-			}
+		std::size_t remaining = 0;
+		for (int i = 0; i < iovcnt; ++i) {
+			remaining += iov[i].iov_len;
 		}
-		if (errno != EBADF) {
-			timeval tv{};
-			fd_set fds{};
-			tv.tv_sec = 5;
-			FD_ZERO(&fds);
-			FD_SET(_fd, &fds);
-			if (select(1, &fds, nullptr, nullptr, &tv) != -1) {
-				base::MutexLock lock(_mutex);
-				if (::writev(_fd, iov, iovcnt) != -1) {
-					return true;
+		// Keep the lock during the whole write. A message that needs more than one
+		// writev call (partial write) may never be interleaved with data from another thread.
+		base::MutexLock lock(_mutex);
+		// This copy is only made after a partial write, so we can skip what is already written
+		std::vector<iovec> pending;
+		std::size_t index = 0;
+		const iovec *current = iov;
+		int currentCnt = iovcnt;
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+		while (remaining > 0) {
+			const ssize_t written = ::writev(_fd, current, currentCnt);
+			if (written > 0) {
+				remaining -= static_cast<std::size_t>(written);
+				if (remaining == 0) {
+					break;
 				}
+				// Partial write, continue with the part that is not yet written
+				if (pending.empty()) {
+					pending.assign(iov, iov + iovcnt);
+				}
+				std::size_t skip = static_cast<std::size_t>(written);
+				while (skip > 0 && index < pending.size()) {
+					iovec& v = pending[index];
+					if (skip >= v.iov_len) {
+						skip -= v.iov_len;
+						++index;
+					} else {
+						v.iov_base = static_cast<unsigned char*>(v.iov_base) + skip;
+						v.iov_len -= skip;
+						skip = 0;
+					}
+				}
+				current = pending.data() + index;
+				currentCnt = static_cast<int>(pending.size() - index);
+				continue;
 			}
+			if (written == -1 && errno == EINTR) {
+				continue;
+			}
+			if (written == 0 || errno == EAGAIN) {
+				// The send buffer is full (non-blocking socket) or the send timeout expired
+				// (blocking socket). Wait until we can write again, but not forever.
+				if (std::chrono::steady_clock::now() >= deadline) {
+					errno = ETIMEDOUT;
+					break;
+				}
+				pollfd pfd{};
+				pfd.fd = _fd;
+				pfd.events = POLLOUT;
+				(void) ::poll(&pfd, 1, 1000);
+				continue;
+			}
+			// Real error (EBADF, EPIPE, ECONNRESET, ...)
+			break;
+		}
+		if (remaining == 0) {
+			return true;
 		}
 		SI_LOG_PERROR("writeData: ");
 		return false;
@@ -212,7 +258,13 @@
 	bool SocketAttr::sendDataTo(const void *buf, std::size_t len, int flags) {
 		if (::sendto(_fd, buf, len, flags, reinterpret_cast<sockaddr *>(&_addr),
 				   sizeof(_addr)) == -1) {
-			SI_LOG_PERROR("sendto (fd: @#1)", _fd);
+			const int err = errno;
+			// A temporary error is only reported to the caller, it decides what to do with it
+			if (err != EAGAIN && err != ENOBUFS && err != ENOMEM && err != EINTR) {
+				SI_LOG_PERROR("sendto (fd: @#1)", _fd);
+			}
+			// Make sure the caller can still inspect the original error
+			errno = err;
 			return false;
 		}
 		return true;

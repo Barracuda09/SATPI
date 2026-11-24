@@ -19,6 +19,8 @@
 */
 #include <output/StreamClientOutputRtp.h>
 
+#include <cerrno>
+
 extern const char* const satpi_version;
 
 namespace output {
@@ -120,6 +122,7 @@ bool StreamClientOutputRtp::doProcessStreamingRequest(const SocketClient& client
 }
 
 void StreamClientOutputRtp::doStartStreaming() {
+	_sendFailing = false;
 	// setup sockets for RTP and RTCP
 	if (!_rtp.setupSocketHandle(SOCK_DGRAM, IPPROTO_UDP)) {
 		SI_LOG_ERROR("Frontend: @#1, Get RTP/UDP handle failed", _feID);
@@ -150,12 +153,30 @@ bool StreamClientOutputRtp::doWriteData(mpegts::PacketBuffer& buffer) {
 	const size_t dataSize = buffer.getCurrentBufferSize();
 	const size_t lenRTP = dataSize + mpegts::PacketBuffer::RTP_HEADER_LEN;
 	const unsigned char* rtpBuffer = buffer.getReadBufferPtr();
-	if (!_rtp.sendDataTo(rtpBuffer, lenRTP, MSG_DONTWAIT)) {
-		if (!isSelfDestructing()) {
-			SI_LOG_ERROR("Frontend: @#1, Error sending RTP/UDP data to @#2:@#3", _feID,
+	if (_rtp.sendDataTo(rtpBuffer, lenRTP, MSG_DONTWAIT)) {
+		_sendFailing = false;
+		return true;
+	}
+	// A temporary error (like a full network send buffer) should not end the stream,
+	// we just drop this datagram. Only when it keeps failing for too long we give up.
+	const int err = errno;
+	if (err == EAGAIN || err == ENOBUFS || err == ENOMEM || err == EINTR) {
+		static constexpr std::chrono::seconds MAX_TEMPORARY_SEND_FAILURE(5);
+		const auto now = std::chrono::steady_clock::now();
+		if (!_sendFailing) {
+			_sendFailing = true;
+			_sendFailingSince = now;
+			SI_LOG_INFO("Frontend: @#1, RTP/UDP temporarily unable to send data to @#2:@#3, dropping data", _feID,
 				_rtp.getIPAddressOfSocket(), _rtp.getSocketPort());
-			selfDestruct();
 		}
+		if ((now - _sendFailingSince) < MAX_TEMPORARY_SEND_FAILURE) {
+			return true;
+		}
+	}
+	if (!isSelfDestructing()) {
+		SI_LOG_ERROR("Frontend: @#1, Error sending RTP/UDP data to @#2:@#3", _feID,
+			_rtp.getIPAddressOfSocket(), _rtp.getSocketPort());
+		selfDestruct();
 	}
 	return true;
 }

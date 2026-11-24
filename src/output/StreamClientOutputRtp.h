@@ -24,6 +24,8 @@
 #include <FwDecl.h>
 #include <output/StreamClient.h>
 
+#include <chrono>
+
 FW_DECL_SP_NS1(output, StreamClientOutputRtp);
 
 namespace output {
@@ -91,6 +93,12 @@ class StreamClientOutputRtp : public output::StreamClient {
 	private:
 
 		bool _multicast;
+
+		/// Is sending of RTP/UDP data failing with a temporary error (like a full send buffer)
+		bool _sendFailing = false;
+
+		/// Since when is sending of RTP/UDP data failing with a temporary error
+		std::chrono::steady_clock::time_point _sendFailingSince;
 
 };
 
