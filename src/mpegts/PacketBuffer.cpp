@@ -58,13 +58,16 @@ bool PacketBuffer::trySyncing() noexcept {
 	if (isSynced()) {
 		return true;
 	}
-	for (size_t i = RTP_HEADER_LEN; i < MTU_MAX_TS_PACKET_SIZE + RTP_HEADER_LEN - (TS_PACKET_SIZE * 2); ++i) {
+	// Only search in the data that is actually written (size >= 3 TS packets here),
+	// so we never look at stale or uninitialized bytes behind the write index.
+	const std::size_t searchEnd = _writeIndex - (TS_PACKET_SIZE * 2);
+	for (std::size_t i = RTP_HEADER_LEN; i < searchEnd; ++i) {
 		const unsigned char* cData = _buffer + i;
 		if (cData[TS_PACKET_SIZE * 0] == 0x47 &&
 			cData[TS_PACKET_SIZE * 1] == 0x47 &&
 			cData[TS_PACKET_SIZE * 2] == 0x47) {
-			// found sync, now move it to begin of buffer
-			const size_t cpySize = (MTU_MAX_TS_PACKET_SIZE + RTP_HEADER_LEN) - i;
+			// found sync, now move it to begin of buffer (only the written data)
+			const std::size_t cpySize = _writeIndex - i;
 			_writeIndex = _writeIndex - (i - RTP_HEADER_LEN);
 			_processedIndex = _writeIndex;
 			std::memmove(_buffer + RTP_HEADER_LEN, cData, cpySize);
@@ -77,7 +80,7 @@ bool PacketBuffer::trySyncing() noexcept {
 }
 
 void PacketBuffer::markTSForPurging(std::size_t packetNumber) noexcept {
-	if (packetNumber <= NUMBER_OF_TS_PACKETS) {
+	if (packetNumber < NUMBER_OF_TS_PACKETS) {
 		// Invalid TS packets are labeled 0xFF _after_ the first SYNC Byte.
 		unsigned char *cData = getTSPacketPtr(packetNumber);
 		cData[1] = 0xFF;
@@ -89,7 +92,7 @@ void PacketBuffer::purge() noexcept {
 	if (_purgePending == 0) {
 		return;
 	}
-	if (_purgePending == NUMBER_OF_TS_PACKETS) {
+	if (_purgePending >= NUMBER_OF_TS_PACKETS) {
 		reset();
 		return;
 	}
@@ -98,36 +101,31 @@ void PacketBuffer::purge() noexcept {
 	if (bufSize == 0) {
 		return;
 	}
-	const unsigned char* tsBegin = getTSReadBufferPtr();
-	const unsigned char* tsCheckBegin = getTSReadBufferPtr() + TS_PACKET_SIZE;
-	unsigned char* cDataPtr = _buffer + _writeIndex - TS_PACKET_SIZE;;
-	const unsigned char* nextData = cDataPtr;
-	const unsigned char* endData = _buffer + _writeIndex;
-	// Purge trailing packets by moving pointer
-	for (; cDataPtr > tsBegin; cDataPtr -= TS_PACKET_SIZE) {
-		if (*(cDataPtr + 1) == 0xFF) {
-			endData -= TS_PACKET_SIZE;
-			nextData -= TS_PACKET_SIZE;
-			if (cDataPtr > tsCheckBegin && *((cDataPtr - TS_PACKET_SIZE) + 1) == 0xFF) {
-				continue;
-			}
+	// Compact the buffer in place: move all packets that are not marked for
+	// purging forward. The source and destination can overlap, so use memmove.
+	const std::size_t completed = bufSize / TS_PACKET_SIZE;
+	unsigned char* dst = getTSReadBufferPtr();
+	for (std::size_t i = 0; i < completed; ++i) {
+		unsigned char* src = getTSPacketPtr(i);
+		if (src[1] == 0xFF) {
+			// Marked for purging
+			continue;
 		}
-		cDataPtr -= TS_PACKET_SIZE;
-		break;
-	}
-	// Copy/Move requested packets to begin of buffer (Purge packets)
-	for (; cDataPtr >= tsBegin; cDataPtr -= TS_PACKET_SIZE) {
-		if (*(cDataPtr + 1) == 0xFF) {
-			if (cDataPtr > tsCheckBegin && *((cDataPtr - TS_PACKET_SIZE) + 1) == 0xFF) {
-				continue;
-			}
-			const auto size = endData - nextData;
-			std::memcpy(cDataPtr, nextData, size);
-			endData = cDataPtr + size;
+		if (src != dst) {
+			std::memmove(dst, src, TS_PACKET_SIZE);
 		}
-		nextData = cDataPtr;
+		dst += TS_PACKET_SIZE;
 	}
-	_writeIndex = endData - _buffer;
+	// Keep a trailing incomplete TS packet (partial read), it is not filtered yet.
+	const std::size_t partial = bufSize % TS_PACKET_SIZE;
+	if (partial > 0) {
+		unsigned char* src = getTSPacketPtr(completed);
+		if (src != dst) {
+			std::memmove(dst, src, partial);
+		}
+		dst += partial;
+	}
+	_writeIndex = static_cast<std::size_t>(dst - _buffer);
 	_processedIndex = _writeIndex;
 }
 
