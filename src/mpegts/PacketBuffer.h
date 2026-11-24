@@ -93,13 +93,15 @@ class PacketBuffer {
 			return (_writeIndex - RTP_HEADER_LEN) / TS_PACKET_SIZE;
 		}
 
-		/// This function will return the first un-filtered TS Packets AND RESETS to
-		/// be processed.
+		/// This function will return the first un-filtered TS Packet and marks all
+		/// the currently completed TS Packets as processed. So the caller is expected
+		/// to filter the packets from the returned index up until
+		/// @c getNumberOfCompletedPackets(). A next call (on a partially filled buffer)
+		/// will then not return these packets again.
 		std::size_t getBeginOfUnFilteredPackets() const noexcept {
-			if (_processedIndex == RTP_HEADER_LEN) {
-				return 0;
-			}
-			return (_processedIndex - RTP_HEADER_LEN) / TS_PACKET_SIZE;
+			const std::size_t begin = (_processedIndex - RTP_HEADER_LEN) / TS_PACKET_SIZE;
+			_processedIndex = RTP_HEADER_LEN + (getNumberOfCompletedPackets() * TS_PACKET_SIZE);
+			return begin;
 		}
 
 		/// get the amount of data that is in this TS buffer
