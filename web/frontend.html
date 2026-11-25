@@ -1,241 +1,312 @@
- <!DOCTYPE html>
-<html>
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="light">
 <head>
-<meta http-equiv="X-UA-Compatible" content="IE=edge">
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" type="text/css" href="assets/css/stylesheet.css">
-<link rel="stylesheet" type="text/css" href="assets/css/fontawesome.min.css">
 
-<title>SAT>IP - Frontend info Page</title>
+<title>SAT&gt;IP - Frontend info Page</title>
 
+<!-- Sets the light/dark theme, so it has to be loaded before the page is drawn -->
+<script src="assets/js/theme.js"></script>
+<link rel="stylesheet" href="assets/css/bootstrap5.min.css">
+<link rel="stylesheet" href="assets/css/fontawesome.min.css">
+<link rel="stylesheet" href="assets/css/satpi5.css">
+
+<script src="assets/js/bootstrap5.bundle.min.js" defer></script>
 <script src="assets/js/menu.js"></script>
-<script src="assets/js/loadxmldoc.js"></script>
+<script src="assets/js/satpi.js"></script>
+<!-- Shared with the other pages: creates the input fields and posts the changes -->
 <script src="assets/js/postxmldoc.js"></script>
-<script src="assets/js/jquery.min.js"></script>
-<script src="assets/js/bootstrap.min.js"></script>
 <script src="assets/js/addtableentry.js"></script>
 <script src="assets/js/utils.js"></script>
-<script src="assets/js/popper.min.js"></script>
-<script>
-	var autoload = 1;
-	var content;
-	var once = 0;
-
-	function buildNavContent(xmlDoc) {
-		var page = "";
-		var streams = xmlDoc.getElementsByTagName("streamindex");
-		if (streams.length > 0) {
-			var visibleStream = xmlDoc.getElementsByTagName(content)[0];
-			var streamID = content + " ";
-
-			page += "<table class=\"table table-bordered table-sm\">";
-			page += "<thead></thead>";
-			page += "<tbody>";
-
-			page += "<tr class=\"separator bg-info\"><th colspan=\"" + (streams.length + 1) + "\">Frontend Info</th></tr>";
-
-			page += addTableLineEntry("Stream Index", xmlDoc, streamID + "streamindex");
-
-			page += addTableLineEntry("Enable", xmlDoc, streamID + "enable");
-			page += addTableLineEntry("Attached", xmlDoc, streamID + "attached");
-			page += addTableLineEntry("Type", xmlDoc, streamID + "type");
-			page += addTableLineEntry("Name", xmlDoc, streamID + "frontendname");
-			page += addTableLineEntry("Path", xmlDoc, streamID + "pathname");
-			page += addTableLineEntry("Freq Range", xmlDoc, streamID + "freq");
-			page += addTableLineEntry("Symbol Rate Range", xmlDoc, streamID + "symbol");
-			page += addTableLineEntry("Linux DVB API version", xmlDoc, streamID + "dvbversion");
-
-			page += "<tr class=\"separator bg-info\"><th colspan=\"" + (streams.length+1) + "\">Stream Info</th></tr>";
-			page += addTableLineURL("Stream URL", buildStreamURL(xmlDoc, streamID));
-			page += addTableLineEntry("Owner", xmlDoc, streamID + "owner");
-			page += addTableLineEntry("RTP Port", xmlDoc, streamID + "rtpPort");
-			page += addTableLineEntry("RTCP Port", xmlDoc, streamID + "rtcpPort");
-			page += addTableLineEntry("HTTP Port", xmlDoc, streamID + "httpPort");
-			page += addTableLineEntry("Session ID", xmlDoc, streamID + "ownerSessionID");
-			page += addTableLineEntry("User-Agent", xmlDoc, streamID + "userAgent");
-			page += addTableLineEntry("RTP packet count", xmlDoc, streamID + "spc");
-			page += addTableLineEntry("RTP streamed (MB)", xmlDoc, streamID + "payload");
-
-			var freq = visibleStream.getElementsByTagName("tunefreq");
-			if (freq.length > 0) {
-				page += "<tr class=\"separator bg-info\"><th colspan=\"" + (streams.length+1) + "\">Channel Info</th></tr>";
-
-				page += addTableLineEntry("Network Name", xmlDoc, streamID + "networkname");
-				page += addTableLineEntry("Channel Name", xmlDoc, streamID + "channelname");
-
-				page += addTableLineEntry("Delivery System", xmlDoc, streamID + "delsys");
-
-				page += addTableLineEntry("Tune Frequency (kHz)", xmlDoc, streamID + "tunefreq");
-				page += addTableLineEntry("Modulation", xmlDoc, streamID + "modulation");
-				page += addTableLineEntry("Fec", xmlDoc, streamID + "fec");
-				page += addTableLineEntry("Symbol Rate", xmlDoc, streamID + "tunesymbol");
-				page += addTableLineEntry("Rolloff", xmlDoc, streamID + "rolloff");
-				page += addTableLineEntry("Source", xmlDoc, streamID + "src");
-				page += addTableLineEntry("Polarization", xmlDoc, streamID + "pol");
-
-				page += "<tr class=\"separator bg-info\"><th colspan=\"" + (streams.length+1) + "\">Monitor Info</th></tr>";
-				page += addTableLineEntry("Status", xmlDoc, streamID + "status");
-				page += addTableLineEntry("Signal Strength", xmlDoc, streamID + "signal");
-				page += addTableLineEntry("snr", xmlDoc, streamID + "snr");
-				page += addTableLineEntry("ber", xmlDoc, streamID + "ber");
-				page += addTableLineEntry("unc", xmlDoc, streamID + "unc");
-			}
-			var filter = visibleStream.getElementsByTagName("filter");
-			if (filter.length > 0) {
-				page += addTableLineEntry("PID", xmlDoc, streamID + "pidcsv");
-				page += addTableLineEntry("CC Errors", xmlDoc, streamID + "totalCCErrors");
-			}
-
-			page += "<tr class=\"separator bg-info\"><th colspan=\"" + (streams.length+1) + "\">Configuration</th></tr>";
-			page += addTableLineEntry("DVR Buffer (MB)", xmlDoc, streamID + "dvrbuffer");
-			page += addTableLineEntry("RTCP Signal Update Freq", xmlDoc, streamID + "rtcpSignalUpdate");
-			page += addTableLineEntry("Internal Software Pid Filtering", xmlDoc, streamID + "internalPidFiltering");
-			page += addTableLineEntry("Filter PCR for timing", xmlDoc, streamID + "filterPCR");
-			page += addTableLineEntry("Emulate 'pids=all': By opening 'All' PMT in PAT and ES in PMT", xmlDoc, streamID + "emulatePIDSAll");
-			page += addTableLineEntry("Emulate 'pids=all': Total PID to open", xmlDoc, streamID + "emuTotalPIDBuget");
-			page += addTableLineEntry("Emulate 'pids=all': Total PMT to open ", xmlDoc, streamID + "emuPMTBudget");
-			page += addTableLineEntry("Emulate 'pids=all': Open ECM with CA-ID (decimal, 0 = All)", xmlDoc, streamID + "filterCAID");
-			page += addTableLineEntry("Wait On Tuning Lock Timeout (ms)", xmlDoc, streamID + "waitOnLockTimeout");
-			page += addTableLineEntry("Force Old Styte Signal Status", xmlDoc, streamID + "forceOldStyleStatus");
-			page += addTableLineEntry("Turn off LNB Voltage during teardown", xmlDoc, streamID + "turnoffLNBPower");
-			page += addTableLineEntry("Enable slightly higher LNB Voltage", xmlDoc, streamID + "higherLnbVoltage");
-			page += addTableLineEntry("List of PIDs to add to requests (CSV)", xmlDoc, streamID + "addUserPids");
-			page += addTableLineEntry("Maximum DVBCSA Batch Size", xmlDoc, streamID + "dvbcsa_bs_batch_size");
-			page += addTableLineEntry("ICAM enabled in libdvbcsa", xmlDoc, streamID + "icamEnabled");
-
-			var transformation = visibleStream.getElementsByTagName("transformation");
-			if (transformation.length > 0) {
-				page += "<tr class=\"separator bg-info\"><th colspan=\"" + (streams.length+1) + "\">Transformation Info</th></tr>";
-				page += addTableLineEntry("Transformation enable", xmlDoc, streamID + "transformEnable");
-				page += addTableLineEntry("Advertise as", xmlDoc, streamID + "advertiseAsType");
-				page += addTableLineEntry("Transformation Mapping M3U", xmlDoc, streamID + "transformM3U");
-				page += addTableLineEntry("Transformation Frequency", xmlDoc, streamID + "transformFreq");
-			}
-
-			var fbc = visibleStream.getElementsByTagName("fbc");
-			if (fbc.length > 0) {
-				page += "<tr class=\"separator bg-info\"><th colspan=\"" + (streams.length+1) + "\">FBC Configuration</th></tr>";
-				page += addTableLineEntry("FBC Input Connection", xmlDoc, streamID + "fbcConnection");
-				page += addTableLineEntry("FBC Linked", xmlDoc, streamID + "fbcLinked");
-				page += addTableLineEntry("Send DiSEqC Via Linked Root Tuner", xmlDoc, streamID + "sendDiSEqcViaRootTuner");
-				page += addTableLineEntry("FBC Tuner Connected to", xmlDoc, streamID + "fbcConnectionRaw");
-				page += addTableLineEntry("FBC Tuner Slot Offset", xmlDoc, streamID + "fbcTunerSlotOffset");
-			}
-
-			var diseqcType = visibleStream.getElementsByTagName("diseqcType");
-			if (diseqcType.length > 0) {
-				page += "<tr class=\"separator bg-info\"><th colspan=\"" + (streams.length+1) + "\">DiSEqC Configuration</th></tr>";
-				page += addTableLineEntry("DiSEqC", xmlDoc, streamID + "diseqcType");
-				var diseqc = visibleStream.getElementsByTagName("diseqc");
-				if (diseqc.length > 0) {
-					page += addTableLineEntry("Switch Type", xmlDoc, streamID + "switchType");
-					page += addTableLineEntry("Number of Switch Inputs", xmlDoc, streamID + "numberOfInputs");
-					page += addTableLineEntry("Repeat DiSEqC", xmlDoc, streamID + "diseqc_repeat");
-					page += addTableLineEntry("Channel Freq (MHz)", xmlDoc, streamID + "chFreq");
-					page += addTableLineEntry("Channel Slot (0-32)", xmlDoc, streamID + "chSlot");
-					page += addTableLineEntry("Delay before write", xmlDoc, streamID + "delayBeforeWrite");
-					page += addTableLineEntry("Delay after write", xmlDoc, streamID + "delayAfterWrite");
-					page += addTableLineEntry("PIN (256 disabled)", xmlDoc, streamID + "pin");
-				}
-			}
-			var lnb = visibleStream.getElementsByTagName("lnbtype");
-			if (lnb.length > 0) {
-				page += "<tr class=\"separator bg-info\"><th colspan=\"" + (streams.length+1) + "\">LNB Configuration</th></tr>";
-				for (var i = 1; i <= lnb.length; i++) {
-					page += "<tr class=\"\"><th colspan=\"" + (streams.length+1) + "\">LNB " + i + "</th></tr>";
-					var lnbt = streamID + "lnb" + i + " ";
-					page += addTableLineEntry("Lof High (MHz)", xmlDoc, lnbt + "lofHigh");
-					page += addTableLineEntry("Lof Low (MHz)", xmlDoc, lnbt + "lofLow");
-					page += addTableLineEntry("Lof Switch (MHz)", xmlDoc, lnbt + "lofSwitch");
-				}
-			}
-			page += "</tbody>";
-			page +=	 "</table>";
-		}
-		return page;
-	}
-
-	function createNavTab(xmlDoc) {
-		var tab = "";
-		var streams = xmlDoc.getElementsByTagName("streamindex");
-		if (streams.length > 0) {
-			var len = streams.length;
-			tab += "<ul class=\"nav nav-tabs\">";
-			for (en = 1; en <= len; en++) {
-				var streamIndex = xmlDoc.querySelector("stream" + en + " " + "streamindex").innerHTML;
-				tab += "<li class=\"nav-item\"><a class=\"nav-link";
-				if (en == 1) {
-					tab += " active";
-				}
-				tab += "\" data-toggle=\"tab\" href=\"#stream" + streamIndex + "\">Frontend " + streamIndex + "</a></li>"
-			}
-			tab += "</ul>";
-			tab += "<div class=\"tab-content border rounded-bottom\" >";
-			tab += "<div id=\"stream" + "\" class=\"tab-pane fade show active\"></div>";
-			tab += "</div>";
-		}
-		return tab;
-	}
-
-	function updatePage() {
-		loadXMLDoc("SatPI.xml");
-	}
-
-	// function called when xml is loaded
-	function xmlloaded(xml) {
-		if (once == 0) {
-			once = 1;
-			document.getElementById("tableContent").innerHTML = createNavTab(xml);
-			$(".nav-tabs a").on("shown.bs.tab", function(event) {
-				var href = $(event.target).attr("href");
-				// remove # from href
-				content = href.substr(1, href.length);
-				updatePage();
-			});
-			// check if we have #stream2
-			var hash = location.hash;
-			if (hash.length > 0) {
-				// remove # from URL hash
-				content = hash.substr(1, hash.length);
-				var showTab = '.nav-tabs a[href="' + hash + '"]';
-				$(showTab).tab('show');
-				updatePage();
-			} else {
-				content = 'stream1';
-			}
-		}
-		if (autoload == 1) {
-			document.getElementById("stream").innerHTML = buildNavContent(xml);
-		}
-	}
-
-	$(document).ready(function(){
-		$('[data-toggle="tooltip"]').tooltip();
-	});
-
-</script>
-
 </head>
 <body>
 <div id="menu"></div>
 
-<div class="window-start container border rounded-bottom">
-	<div class="window-name">
-		<p>Frontend Info</p>
+<main class="container-lg">
+	<div id="connectionLost" class="alert alert-warning d-none" role="alert">
+		<span class="fas fa-exclamation-triangle"></span>
+		<span class="connection-message">No connection to the SatPI server, retrying...</span>
 	</div>
-	<div class="p-1 table-responsive table-text-size" id="tableContent"></div>
-	<script>
-		// make menu
-		document.getElementById("menu").innerHTML = buildmenu();
-		setMenuItemActive("frontend");
 
-		updatePage();
+	<ul id="tabs" class="nav nav-tabs mb-3"></ul>
+	<div id="content"><div class="text-body-secondary">Loading...</div></div>
+</main>
 
-		// Call the ajax refresh each refresh_time seconds
-		var refresh_time = 2000;
-		setInterval("updatePage()", refresh_time);
-	</script>
-</div>
+<script>
+	'use strict';
+
+	// These globals are used by the shared input handlers (addtableentry.js)
+	var filename = 'SatPI.xml';
+	var xmlLoaded = null;
+	var autoload = 1;
+
+	// The stream (tab) that is shown, like 'stream1'
+	let currentStream = 'stream1';
+	// Number of tabs that are created
+	let tabCount = 0;
+
+	// One card with a table. Nothing is returned when there are no rows (not available).
+	function section(title, rows) {
+		if (rows === '') {
+			return '';
+		}
+		return '<div class="card mb-3">' +
+			'<div class="card-header fw-semibold">' + title + '</div>' +
+			'<div class="table-responsive">' +
+			'<table class="table table-sm table-striped align-middle table-config mb-0"><tbody>' +
+			rows + '</tbody></table></div></div>';
+	}
+
+	function urlRow(label, url) {
+		if (url === '') {
+			return '';
+		}
+		const escaped = SatPI.escapeHtml(url);
+		return '<tr><td>' + label + '</td><td><a href="' + escaped + '" title="' + escaped + '">URL Link</a></td></tr>';
+	}
+
+	function buildContent(xmlDoc) {
+		const visibleStream = xmlDoc.getElementsByTagName(currentStream)[0];
+		if (!visibleStream) {
+			return '<div class="text-body-secondary">This frontend is not available</div>';
+		}
+		const streamID = currentStream + ' ';
+		const entry = (label, tag) => addTableLineEntry(label, xmlDoc, streamID + tag);
+		const has = (tag) => visibleStream.getElementsByTagName(tag).length > 0;
+		let page = '';
+
+		page += section('Frontend Info',
+			entry('Stream Index', 'streamindex') +
+			entry('Enable', 'enable') +
+			entry('Attached', 'attached') +
+			entry('Type', 'type') +
+			entry('Name', 'frontendname') +
+			entry('Path', 'pathname') +
+			entry('Freq Range', 'freq') +
+			entry('Symbol Rate Range', 'symbol') +
+			entry('Linux DVB API version', 'dvbversion'));
+
+		let streamURL = '';
+		try {
+			streamURL = buildStreamURL(xmlDoc, streamID);
+		} catch (e) {
+			// Not all tune information is available (yet)
+		}
+		page += section('Stream Info',
+			urlRow('Stream URL', streamURL) +
+			entry('Owner', 'owner') +
+			entry('RTP Port', 'rtpPort') +
+			entry('RTCP Port', 'rtcpPort') +
+			entry('HTTP Port', 'httpPort') +
+			entry('Session ID', 'ownerSessionID') +
+			entry('User-Agent', 'userAgent') +
+			entry('RTP packet count', 'spc') +
+			entry('RTP streamed (MB)', 'payload'));
+
+		let monitorRows = '';
+		if (has('tunefreq')) {
+			page += section('Channel Info',
+				entry('Network Name', 'networkname') +
+				entry('Channel Name', 'channelname') +
+				entry('Delivery System', 'delsys') +
+				entry('Tune Frequency (kHz)', 'tunefreq') +
+				entry('Modulation', 'modulation') +
+				entry('Fec', 'fec') +
+				entry('Symbol Rate', 'tunesymbol') +
+				entry('Rolloff', 'rolloff') +
+				entry('Source', 'src') +
+				entry('Polarization', 'pol'));
+			monitorRows +=
+				entry('Status', 'status') +
+				entry('Signal Strength', 'signal') +
+				entry('snr', 'snr') +
+				entry('ber', 'ber') +
+				entry('unc', 'unc');
+		}
+		if (has('filter')) {
+			monitorRows +=
+				entry('PID', 'pidcsv') +
+				entry('CC Errors', 'totalCCErrors');
+		}
+		page += section('Monitor Info', monitorRows);
+
+		page += section('Configuration',
+			entry('DVR Buffer (MB)', 'dvrbuffer') +
+			entry('RTCP Signal Update Freq', 'rtcpSignalUpdate') +
+			entry('Internal Software Pid Filtering', 'internalPidFiltering') +
+			entry('Filter PCR for timing', 'filterPCR') +
+			entry('Emulate \'pids=all\': By opening \'All\' PMT in PAT and ES in PMT', 'emulatePIDSAll') +
+			entry('Emulate \'pids=all\': Total PID to open', 'emuTotalPIDBuget') +
+			entry('Emulate \'pids=all\': Total PMT to open ', 'emuPMTBudget') +
+			entry('Emulate \'pids=all\': Open ECM with CA-ID (decimal, 0 = All)', 'filterCAID') +
+			entry('Wait On Tuning Lock Timeout (ms)', 'waitOnLockTimeout') +
+			entry('Force Old Styte Signal Status', 'forceOldStyleStatus') +
+			entry('Turn off LNB Voltage during teardown', 'turnoffLNBPower') +
+			entry('Enable slightly higher LNB Voltage', 'higherLnbVoltage') +
+			entry('List of PIDs to add to requests (CSV)', 'addUserPids') +
+			entry('Maximum DVBCSA Batch Size', 'dvbcsa_bs_batch_size') +
+			entry('ICAM enabled in libdvbcsa', 'icamEnabled'));
+
+		if (has('transformation')) {
+			page += section('Transformation Info',
+				entry('Transformation enable', 'transformEnable') +
+				entry('Advertise as', 'advertiseAsType') +
+				entry('Transformation Mapping M3U', 'transformM3U') +
+				entry('Transformation Frequency', 'transformFreq'));
+		}
+
+		if (has('fbc')) {
+			page += section('FBC Configuration',
+				entry('FBC Input Connection', 'fbcConnection') +
+				entry('FBC Linked', 'fbcLinked') +
+				entry('Send DiSEqC Via Linked Root Tuner', 'sendDiSEqcViaRootTuner') +
+				entry('FBC Tuner Connected to', 'fbcConnectionRaw') +
+				entry('FBC Tuner Slot Offset', 'fbcTunerSlotOffset'));
+		}
+
+		if (has('diseqcType')) {
+			let rows = entry('DiSEqC', 'diseqcType');
+			if (has('diseqc')) {
+				rows +=
+					entry('Switch Type', 'switchType') +
+					entry('Number of Switch Inputs', 'numberOfInputs') +
+					entry('Repeat DiSEqC', 'diseqc_repeat') +
+					entry('Channel Freq (MHz)', 'chFreq') +
+					entry('Channel Slot (0-32)', 'chSlot') +
+					entry('Delay before write', 'delayBeforeWrite') +
+					entry('Delay after write', 'delayAfterWrite') +
+					entry('PIN (256 disabled)', 'pin');
+			}
+			page += section('DiSEqC Configuration', rows);
+		}
+
+		const lnbCount = visibleStream.getElementsByTagName('lnbtype').length;
+		if (lnbCount > 0) {
+			let rows = '';
+			for (let i = 1; i <= lnbCount; ++i) {
+				const lnb = 'lnb' + i + ' ';
+				rows += '<tr><th colspan="2" class="bg-body-secondary">LNB ' + i + '</th></tr>';
+				rows += entry('Lof High (MHz)', lnb + 'lofHigh');
+				rows += entry('Lof Low (MHz)', lnb + 'lofLow');
+				rows += entry('Lof Switch (MHz)', lnb + 'lofSwitch');
+			}
+			page += section('LNB Configuration', rows);
+		}
+		return page;
+	}
+
+	// Create a tab for each frontend (only when the number of frontends is changed) and show
+	// which frontends are active (green) and which are not (red)
+	function updateTabs(xmlDoc) {
+		const count = xmlDoc.getElementsByTagName('streamindex').length;
+		if (count !== tabCount) {
+			tabCount = count;
+			let tabs = '';
+			for (let i = 1; i <= count; ++i) {
+				const streamIndex = SatPI.xmlText(xmlDoc, 'stream' + i, 'streamindex');
+				tabs += '<li class="nav-item"><button type="button" class="nav-link" data-stream="stream' +
+					streamIndex + '">Frontend ' + streamIndex +
+					' <span class="fas fa-circle text-danger ms-1 small" role="img" aria-label="Not active" title="Not active"></span></button></li>';
+			}
+			document.getElementById('tabs').innerHTML = tabs;
+		}
+		document.querySelectorAll('#tabs .nav-link').forEach(function (button) {
+			const attached = SatPI.xmlText(xmlDoc, button.dataset.stream, 'attached') === 'yes';
+			const dot = button.querySelector('.fas');
+			dot.classList.toggle('text-success', attached);
+			dot.classList.toggle('text-danger', !attached);
+			dot.setAttribute('aria-label', attached ? 'Active' : 'Not active');
+			dot.setAttribute('title', attached ? 'Active' : 'Not active');
+		});
+		markActiveTab();
+	}
+
+	function markActiveTab() {
+		document.querySelectorAll('#tabs .nav-link').forEach(function (button) {
+			const active = button.dataset.stream === currentStream;
+			button.classList.toggle('active', active);
+			button.setAttribute('aria-selected', active ? 'true' : 'false');
+			if (active) {
+				button.setAttribute('aria-current', 'page');
+			} else {
+				button.removeAttribute('aria-current');
+			}
+		});
+	}
+
+	function render() {
+		// While an input field has the focus (autoload is 0) do not replace the fields
+		if (autoload !== 1 || xmlLoaded === null) {
+			return;
+		}
+		const content = document.getElementById('content');
+		content.innerHTML = buildContent(xmlLoaded);
+		// The input fields are generated by addtableentry.js, give them the Bootstrap 5 look
+		SatPI.styleInputs(content);
+	}
+
+	function selectStream(stream) {
+		if (!/^stream\d+$/.test(stream)) {
+			return;
+		}
+		currentStream = stream;
+		history.replaceState(null, '', '#' + stream);
+		markActiveTab();
+		render();
+	}
+
+	// Called with every loaded SatPI.xml
+	function onData(xml) {
+		// The tabs (and which frontends are active) can always be updated
+		updateTabs(xml);
+		// While an input field has the focus (autoload is 0) do not replace the fields
+		if (autoload !== 1) {
+			return;
+		}
+		xmlLoaded = xml;
+		render();
+	}
+
+	// Show a warning when the server can not be reached (stopped, restarting)
+	function onStatus(ok) {
+		document.getElementById('connectionLost').classList.toggle('d-none', ok);
+	}
+
+	document.getElementById('tabs').addEventListener('click', function (event) {
+		const button = event.target.closest('button[data-stream]');
+		if (button) {
+			selectStream(button.dataset.stream);
+		}
+	});
+
+	// Also show the frontend that is in the URL (like frontend.html#stream2)
+	function streamFromHash() {
+		let hash = '';
+		try {
+			hash = decodeURIComponent(location.hash.substring(1)).trim();
+		} catch (e) {
+			// Invalid URL
+		}
+		return /^stream\d+$/.test(hash) ? hash : null;
+	}
+	window.addEventListener('hashchange', function () {
+		const stream = streamFromHash();
+		if (stream !== null) {
+			selectStream(stream);
+		}
+	});
+	if (streamFromHash() !== null) {
+		currentStream = streamFromHash();
+	}
+
+	// make menu
+	document.getElementById('menu').innerHTML = buildmenu();
+	setMenuItemActive('frontend');
+
+	// Refresh the frontend info each 2 seconds
+	SatPI.poll(filename, onData, onStatus, 2000);
+</script>
 
 </body>
 </html>

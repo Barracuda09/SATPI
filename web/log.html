@@ -1,109 +1,152 @@
 <!DOCTYPE html>
-<html>
+<html lang="en" data-bs-theme="light">
 <head>
-<meta http-equiv="X-UA-Compatible" content="IE=edge">
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" type="text/css" href="assets/css/stylesheet.css">
-<link rel="stylesheet" type="text/css" href="assets/css/fontawesome.min.css">
 
-<title>SAT>IP Log Page</title>
+<title>SAT&gt;IP Log Page</title>
 
+<!-- Sets the light/dark theme, so it has to be loaded before the page is drawn -->
+<script src="assets/js/theme.js"></script>
+<link rel="stylesheet" href="assets/css/bootstrap5.min.css">
+<link rel="stylesheet" href="assets/css/fontawesome.min.css">
+<link rel="stylesheet" href="assets/css/satpi5.css">
+
+<script src="assets/js/bootstrap5.bundle.min.js" defer></script>
 <script src="assets/js/menu.js"></script>
-<script src="assets/js/loadxmldoc.js"></script>
-<script src="assets/js/jquery.min.js"></script>
-<script src="assets/js/bootstrap.min.js"></script>
+<script src="assets/js/satpi.js"></script>
 <script src="assets/js/cookies.js"></script>
-<script>
-	var stopScroll = false;
-	var reverse;
-	var checkbox;
-
-	document.addEventListener("DOMContentLoaded", function(event){
-		checkbox = document.getElementById("reverselog");
-		var reverselogCookieValue = getCookie("reverselog");
-		if (reverselogCookieValue == "" && reverselogCookieValue == null) {
-			setCookie("reverselog", checkbox.checked, 365);
-		} else {
-			checkbox.checked = reverselogCookieValue == "true" ? true : false;
-		}
-		reverse = checkbox.checked;
-	});
-
-	function reverseLogHanlde() {
-		setCookie("reverselog", checkbox.checked, 365);
-		reverse = checkbox.checked;
-	}
-
-	function buildcontent(jsonString) {
-		var json = JSON.parse(jsonString);
-		var page = "";
-		var textarea = document.getElementById("txt");
-
-		if (stopScroll == false && reverse == true) {
-			textarea.scrollTop = 0;
-		} else if(stopScroll == false && reverse == false) {
-			scrollToBottom();
-		}
-
-		for (i = 0; i < json.log.length; i++) {
-			page += "&nbsp;&nbsp;";
-			page +=  json.log[i].timestamp;
-			page += "&nbsp;&nbsp;";
-			page +=  json.log[i].prio;
-			page += "&nbsp;&nbsp;";
-			page +=  json.log[i].msg;
-			page += "\n";
-		}
-
-		if(reverse == true){
-			reversedLog = page.split("\n").reverse().join("\n");
-			return reversedLog;
-		} else {
-			return page;
-		}
-	}
-	function updatePage() {
-		loadJSONDoc("log.json");
-	}
-	// function called when JSON is loaded
-	function jsonloaded(jsonString) {
-		document.getElementById("txt").innerHTML = buildcontent(jsonString);
-	}
-	function scrollToBottom() {
-		$("#txt").scrollTop($("#txt")[0].scrollHeight);
-	}
-	$("#txt").change(function() {
-		scrollToBottom();
-	});
-</script>
-
 </head>
 <body>
 <div id="menu"></div>
 
-<div class="p-1">
-<div class="window-start container border rounded-bottom">
-	<div class="window-name">
-		<p>Main Log</p>
+<main class="container-lg">
+	<div id="connectionLost" class="alert alert-warning d-none" role="alert">
+		<span class="fas fa-exclamation-triangle"></span>
+		<span class="connection-message">No connection to the SatPI server, retrying...</span>
 	</div>
-		<div class="custom-control custom-switch">
-			<input type="checkbox" class="custom-control-input" id="reverselog" onclick="reverseLogHanlde();">
-			<label class="custom-control-label" id="reverseloglabel" for="reverselog">Reverse log</label>
-		</div>
-	<div class="p-1 container-log">
-		<textarea id="txt" wrap="off" class="form-control logtext text-monospace" onmouseover="stopScroll = true" onmouseout="stopScroll = false" readOnly></textarea>
-	</div>
-	<script>
-		// make menu
-		document.getElementById("menu").innerHTML = buildmenu();
-		setMenuItemActive("log");
 
-		// Call the ajax refresh each refresh_time seconds
-		var refresh_time = 2000;
-		updatePage();
-		setInterval("updatePage()", refresh_time);
-	</script>
-</div>
-</div>
+	<div class="card">
+		<div class="card-header d-flex flex-wrap align-items-center gap-3">
+			<span class="fw-semibold me-auto">Main Log</span>
+			<input type="search" id="logfilter" class="form-control form-control-sm w-auto"
+				placeholder="Filter" aria-label="Filter the log">
+			<div class="form-check form-switch mb-0">
+				<input type="checkbox" class="form-check-input" role="switch" id="pauselog">
+				<label class="form-check-label" for="pauselog">Pause</label>
+			</div>
+			<div class="form-check form-switch mb-0">
+				<input type="checkbox" class="form-check-input" role="switch" id="reverselog">
+				<label class="form-check-label" for="reverselog">Reverse log</label>
+			</div>
+		</div>
+		<div id="logbox" class="log-box font-monospace" tabindex="0"></div>
+	</div>
+</main>
+
+<script>
+	'use strict';
+
+	const logBox = document.getElementById('logbox');
+	const filterInput = document.getElementById('logfilter');
+	const pauseSwitch = document.getElementById('pauselog');
+	const reverseSwitch = document.getElementById('reverselog');
+
+	let lastLog = null;      // the last loaded log
+	let lastHtml = null;     // what is currently shown
+	let forceFollow = true;  // scroll to the newest message, also when we are not at the edge
+
+	// The (colored) HTML for one log line, or nothing when the filter does not match
+	function lineHtml(entry, filter) {
+		const text = '  ' + entry.timestamp + '  ' + entry.prio + '  ' + entry.msg;
+		if (filter !== '' && text.toLowerCase().indexOf(filter) === -1) {
+			return '';
+		}
+		const prio = String(entry.prio).toLowerCase();
+		let level = '';
+		if (prio.indexOf('err') !== -1 || prio.indexOf('crit') !== -1 || prio.indexOf('fatal') !== -1) {
+			level = ' text-danger-emphasis';
+		} else if (prio.indexOf('warn') !== -1) {
+			level = ' text-warning-emphasis';
+		} else if (prio.indexOf('debug') !== -1) {
+			level = ' text-body-secondary';
+		}
+		return '<div class="log-line' + level + '">' + SatPI.escapeHtml(text) + '</div>';
+	}
+
+	function render() {
+		if (lastLog === null) {
+			return;
+		}
+		const reverse = reverseSwitch.checked;
+		const filter = filterInput.value.trim().toLowerCase();
+		const entries = lastLog.log || [];
+		let html = '';
+		if (reverse) {
+			for (let i = entries.length - 1; i >= 0; --i) {
+				html += lineHtml(entries[i], filter);
+			}
+		} else {
+			for (let i = 0; i < entries.length; ++i) {
+				html += lineHtml(entries[i], filter);
+			}
+		}
+		// Do not touch the page when nothing is changed (keeps a text selection)
+		if (html === lastHtml && !forceFollow) {
+			return;
+		}
+		// Follow the newest messages, but only when we were already looking at them
+		const atEdge = reverse ? (logBox.scrollTop < 24) :
+			((logBox.scrollHeight - logBox.scrollTop - logBox.clientHeight) < 24);
+		const follow = forceFollow || atEdge;
+		const previousTop = logBox.scrollTop;
+		lastHtml = html;
+		logBox.innerHTML = html !== '' ? html : '<div class="text-body-secondary">No log messages</div>';
+		if (follow) {
+			logBox.scrollTop = reverse ? 0 : logBox.scrollHeight;
+		} else {
+			logBox.scrollTop = previousTop;
+		}
+		forceFollow = false;
+	}
+
+	// Called with every loaded log.json
+	function onData(json) {
+		lastLog = json;
+		if (!pauseSwitch.checked) {
+			render();
+		}
+	}
+
+	// Show a warning when the server can not be reached (stopped, restarting)
+	function onStatus(ok) {
+		document.getElementById('connectionLost').classList.toggle('d-none', ok);
+	}
+
+	// The 'Reverse log' preference is stored in a cookie (same cookie as before)
+	reverseSwitch.checked = getCookie('reverselog') === 'true';
+	reverseSwitch.addEventListener('change', function () {
+		setCookie('reverselog', reverseSwitch.checked, 365);
+		forceFollow = true;
+		render();
+	});
+	pauseSwitch.addEventListener('change', function () {
+		if (!pauseSwitch.checked) {
+			render();
+		}
+	});
+	filterInput.addEventListener('input', function () {
+		forceFollow = true;
+		render();
+	});
+
+	// make menu
+	document.getElementById('menu').innerHTML = buildmenu();
+	setMenuItemActive('log');
+
+	// Refresh the log each 2 seconds
+	SatPI.pollJSON('log.json', onData, onStatus, 2000);
+</script>
+
 </body>
 </html>

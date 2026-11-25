@@ -1,111 +1,137 @@
 <!DOCTYPE html>
-<html>
+<html lang="en" data-bs-theme="light">
 <head>
-<meta http-equiv="X-UA-Compatible" content="IE=edge">
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" type="text/css" href="assets/css/stylesheet.css">
-<link rel="stylesheet" type="text/css" href="assets/css/fontawesome.min.css">
 
-<title>SAT>IP Config Page</title>
+<title>SAT&gt;IP Config Page</title>
 
+<!-- Sets the light/dark theme, so it has to be loaded before the page is drawn -->
+<script src="assets/js/theme.js"></script>
+<link rel="stylesheet" href="assets/css/bootstrap5.min.css">
+<link rel="stylesheet" href="assets/css/fontawesome.min.css">
+<link rel="stylesheet" href="assets/css/satpi5.css">
+
+<script src="assets/js/bootstrap5.bundle.min.js" defer></script>
 <script src="assets/js/menu.js"></script>
-<script src="assets/js/loadxmldoc.js"></script>
+<script src="assets/js/satpi.js"></script>
+<!-- Shared with the other pages: creates the input fields and posts the changes -->
 <script src="assets/js/postxmldoc.js"></script>
-<script src="assets/js/jquery.min.js"></script>
-<script src="assets/js/bootstrap.min.js"></script>
 <script src="assets/js/addtableentry.js"></script>
-<script>
-	var autoload = 1;
-	var content;
-	var once = 0;
-
-	function buildcontent(xmlDoc) {
-		var length = 1;
-		var page = "";
-		page += "<table class=\"table table-bordered table-sm\">";
-		page += "<thead></thead>";
-		page += "<tbody>";
-		if (content == "general") {
-			page += addTableLineText("IP Address", xmlDoc, "ipaddress");
-			page += addTableLineEntry("HTTP Port", xmlDoc, "httpport");
-			page += addTableLineEntry("RTSP Port", xmlDoc, "rtspport");
-			page += addTableLineEntry("SSDP Interval (sec)", xmlDoc, "input1");
-			page += addTableLineEntry("Satip Channel list (m3u)", xmlDoc, "xsatipm3u");
-			page += addTableLineEntry("Satip Description XML", xmlDoc, "xmldesc");
-			page += addTableLineEntry("Path to the Web-GUI", xmlDoc, "webPath");
-			page += addTableLineEntry("Path to store Application Data", xmlDoc, "appDataPath");
-			page += addTableLineEntry("Log messages to syslog", xmlDoc, "syslog");
-			page += addTableLineEntry("Log Debug messages", xmlDoc, "logDebug");
-		} else if (content == "oscam"/* && xmlDoc.getElementsByTagName("OSCamEnabled").length != 0*/) {
-			page += addTableLineEntry("OSCam server Enabled", xmlDoc, "OSCamEnabled");
-			page += addTableLineEntry("OSCam server name", xmlDoc, "OSCamServerName");
-			page += addTableLineEntry("OSCam server IP", xmlDoc, "OSCamIP");
-			page += addTableLineEntry("OSCam server PORT", xmlDoc, "OSCamPORT");
-			page += addTableLineEntry("OSCam Aadapter offset", xmlDoc, "AdapterOffset");
-			page += addTableLineEntry("Rewrite PMT", xmlDoc, "RewritePMT");
-		}
-		page += "</tbody>";
-		page += "</table>";
-		return page;
-	}
-	function updatePage() {
-		loadXMLDoc("SatPI.xml");
-	}
-	// function called when xml is loaded
-	function xmlloaded(xml) {
-		if (once == 0) {
-			once = 1;
-			// Catch events from Tab
-			$(".nav-tabs a").click(function() {
-				$(this).tab('show');
-			});
-			$('.nav-tabs a').on('shown.bs.tab', function(event) {
-				var href = $(event.target).attr("href");
-				// remove # from href
-				content = href.substr(1, href.length)
-				updatePage();
-			});
-		}
-
-		if (autoload == 1) {
-			var page = buildcontent(xml)
-			document.getElementById(content).innerHTML = page;
-		}
-	}
-</script>
-
 </head>
 <body>
 <div id="menu"></div>
 
-<div class="p-1">
-<div class="window-start container border rounded-bottom">
-	<div class="window-name">
-		<p>Configuration</p>
+<main class="container-lg">
+	<div id="connectionLost" class="alert alert-warning d-none" role="alert">
+		<span class="fas fa-exclamation-triangle"></span>
+		<span class="connection-message">No connection to the SatPI server.</span>
+		<button type="button" class="btn btn-sm btn-outline-secondary ms-2" onclick="loadConfig()">Retry</button>
 	</div>
-	<div class="p-1 table-responsive table-text-size">
-		<ul class="nav nav-tabs">
-			<li class="nav-item"><a class="nav-link active" data-toggle="tab" href="#general">General</a></li>
-			<li class="nav-item"><a class="nav-link" data-toggle="tab" href="#oscam">OSCam</a></li>
-		</ul>
-		<div class="tab-content">
-			<div id="general" class="tab-pane fade show active"></div>
-			<div id="oscam" class="tab-pane fade"></div>
+
+	<div class="card">
+		<div class="card-header fw-semibold">Configuration</div>
+		<div class="card-body p-2">
+			<ul class="nav nav-tabs mb-2" role="tablist">
+				<li class="nav-item" role="presentation">
+					<button type="button" class="nav-link active" id="general-tab" role="tab"
+						data-bs-toggle="tab" data-bs-target="#general"
+						aria-controls="general" aria-selected="true">General</button>
+				</li>
+				<li class="nav-item" role="presentation">
+					<button type="button" class="nav-link" id="oscam-tab" role="tab"
+						data-bs-toggle="tab" data-bs-target="#oscam"
+						aria-controls="oscam" aria-selected="false">OSCam</button>
+				</li>
+			</ul>
+			<div class="tab-content">
+				<div id="general" class="tab-pane fade show active" role="tabpanel" aria-labelledby="general-tab"></div>
+				<div id="oscam" class="tab-pane fade" role="tabpanel" aria-labelledby="oscam-tab"></div>
+			</div>
 		</div>
 	</div>
-	<script>
-		// make menu
-		document.getElementById("menu").innerHTML = buildmenu();
-		setMenuItemActive("config");
+</main>
 
-		content = "general";
-		updatePage();
+<script>
+	'use strict';
 
-		// Call the ajax refresh each refresh_time seconds
-		var refresh_time = 3000;
-//		setInterval("updatePage()", refresh_time);
-	</script>
-</div>
-</div>
+	// These globals are used by the shared input handlers (addtableentry.js)
+	var filename = 'SatPI.xml';
+	var xmlLoaded = null;
+	var autoload = 1;
+
+	// The tab (id of the tab pane) that is shown
+	var currentTab = 'general';
+
+	function buildcontent(xmlDoc, tab) {
+		let page = '';
+		page += '<div class="table-responsive">';
+		page += '<table class="table table-sm table-striped align-middle table-config mb-0">';
+		page += '<tbody>';
+		if (tab === 'general') {
+			page += addTableLineText('IP Address', xmlDoc, 'ipaddress');
+			page += addTableLineEntry('HTTP Port', xmlDoc, 'httpport');
+			page += addTableLineEntry('RTSP Port', xmlDoc, 'rtspport');
+			page += addTableLineEntry('SSDP Interval (sec)', xmlDoc, 'input1');
+			page += addTableLineEntry('Satip Channel list (m3u)', xmlDoc, 'xsatipm3u');
+			page += addTableLineEntry('Satip Description XML', xmlDoc, 'xmldesc');
+			page += addTableLineEntry('Path to the Web-GUI', xmlDoc, 'webPath');
+			page += addTableLineEntry('Path to store Application Data', xmlDoc, 'appDataPath');
+			page += addTableLineEntry('Log messages to syslog', xmlDoc, 'syslog');
+			page += addTableLineEntry('Log Debug messages', xmlDoc, 'logDebug');
+		} else if (tab === 'oscam') {
+			page += addTableLineEntry('OSCam server Enabled', xmlDoc, 'OSCamEnabled');
+			page += addTableLineEntry('OSCam server name', xmlDoc, 'OSCamServerName');
+			page += addTableLineEntry('OSCam server IP', xmlDoc, 'OSCamIP');
+			page += addTableLineEntry('OSCam server PORT', xmlDoc, 'OSCamPORT');
+			page += addTableLineEntry('OSCam Aadapter offset', xmlDoc, 'AdapterOffset');
+			page += addTableLineEntry('Rewrite PMT', xmlDoc, 'RewritePMT');
+		}
+		page += '</tbody>';
+		page += '</table>';
+		page += '</div>';
+		return page;
+	}
+
+	// Load the configuration and show it in the current tab. This is done once at
+	// start and every time another tab is shown (there is no automatic refresh, so
+	// your changes are not replaced while you are typing).
+	async function loadConfig() {
+		let xml = null;
+		try {
+			xml = await SatPI.fetchXML(filename);
+		} catch (e) {
+			console.error(e);
+			SatPI.showConnection(false, e);
+			return;
+		}
+		SatPI.showConnection(true);
+		// While an input field has the focus (autoload is 0) do not replace the fields
+		if (autoload !== 1) {
+			return;
+		}
+		xmlLoaded = xml;
+		const pane = document.getElementById(currentTab);
+		pane.innerHTML = buildcontent(xml, currentTab);
+		// The input fields are generated by addtableentry.js, give them the Bootstrap 5 look
+		SatPI.styleInputs(pane);
+	}
+
+	// A tab is shown, load its content
+	document.addEventListener('shown.bs.tab', function (event) {
+		const target = event.target.getAttribute('data-bs-target');
+		if (target && target.charAt(0) === '#') {
+			currentTab = target.substring(1);
+			loadConfig();
+		}
+	});
+
+	// make menu
+	document.getElementById('menu').innerHTML = buildmenu();
+	setMenuItemActive('config');
+
+	loadConfig();
+</script>
+
 </body>
 </html>

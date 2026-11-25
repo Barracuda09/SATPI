@@ -1,122 +1,134 @@
 <!DOCTYPE html>
-<html>
+<html lang="en" data-bs-theme="light">
 <head>
-<meta http-equiv="X-UA-Compatible" content="IE=edge">
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" type="text/css" href="assets/css/stylesheet.css">
-<link rel="stylesheet" type="text/css" href="assets/css/fontawesome.min.css">
 
-<title>SAT>IP - Frontend Overview</title>
+<title>SAT&gt;IP - Frontend Overview</title>
 
+<!-- Sets the light/dark theme, so it has to be loaded before the page is drawn -->
+<script src="assets/js/theme.js"></script>
+<link rel="stylesheet" href="assets/css/bootstrap5.min.css">
+<link rel="stylesheet" href="assets/css/fontawesome.min.css">
+<link rel="stylesheet" href="assets/css/satpi5.css">
+
+<script src="assets/js/bootstrap5.bundle.min.js" defer></script>
 <script src="assets/js/menu.js"></script>
-<script src="assets/js/loadxmldoc.js"></script>
+<script src="assets/js/satpi.js"></script>
+<!-- Shared with the other pages: creates the input fields and posts the changes -->
 <script src="assets/js/postxmldoc.js"></script>
-<script src="assets/js/jquery.min.js"></script>
-<script src="assets/js/bootstrap.min.js"></script>
 <script src="assets/js/addtableentry.js"></script>
-<script>
-	var autoload = 1;
-	var xmlLoaded;
-
-	function buildcontent(xmlDoc) {
-		var page = "";
-		var streams = xmlDoc.getElementsByTagName("streamindex");
-		if (streams.length > 0) {
-			var size = streams.length;
-			for (index = 1; index <= size; index++) {
-				var streamID = "stream" + index + " ";
-				var visibleStream = xmlDoc.getElementsByTagName("stream" + index)[0];
-				var attached = xmlDoc.querySelector(streamID + "attached").innerHTML;
-				var status = xmlDoc.querySelector(streamID + "status").innerHTML;
-				if (attached == "yes") {
-					if (status == 31) {
-						page += '<tr class="table-success">';
-					} else {
-						page += '<tr class="table-info">';
-					}
-				} else {
-					page += "<tr>";
-				}
-				// Add shortcut to Frontend Info Pages
-				page += '<td align="left"> <a href="frontend.html#' + streamID + '">' + xmlDoc.querySelector(streamID + 'streamindex').innerHTML + '</a></td>';
-				page += addTableEntry(xmlDoc, streamID + "enable");
-				page += addTableEntry(xmlDoc, streamID + "frontendname");
-				page += addTableEntry(xmlDoc, streamID + "type");
-				page += addTableEntry(xmlDoc, streamID + "owner");
-				page += addTableEntry(xmlDoc, streamID + "spc");
-				page += addTableEntry(xmlDoc, streamID + "totalCCErrors");
-				var input = xmlDoc.querySelector(streamID + "tunefreq");
-				if (input) {
-					page += addTableEntry(xmlDoc, streamID + "tunefreq");
-				} else {
-					page += addTableEntry(xmlDoc, streamID + " transformation " + "transformFreq");
-				}
-
-				page += addTableEntry(xmlDoc, streamID + "delsys");
-				page += addTableEntry(xmlDoc, streamID + "pathname");
-				page += addTableEntry(xmlDoc, streamID + "networkname");
-				page += addTableEntry(xmlDoc, streamID + "channelname");
-				page += "</tr>";
-			}
-		}
-		return page;
-	}
-
-	function updatePage() {
-		loadXMLDoc("SatPI.xml");
-	}
-
-	// function called when xml is loaded
-	function xmlloaded(xml) {
-		if (autoload == 1) {
-			xmlLoaded = xml;
-			document.getElementById("body").innerHTML = buildcontent(xml);
-//			$('#body').append('<tr class="table-info"><td align="left">' + '5' + '</td><td/></tr>');
-		}
-	}
-</script>
-
 </head>
 <body>
 <div id="menu"></div>
 
-<div class="p-1">
-<div class="window-start container border rounded-bottom">
-	<div class="window-name">
-		<p>Frontend Overview</p>
+<main class="container-fluid">
+	<div id="connectionLost" class="alert alert-warning d-none" role="alert">
+		<span class="fas fa-exclamation-triangle"></span>
+		<span class="connection-message">No connection to the SatPI server, retrying...</span>
 	</div>
-	<div class="p-1 table-responsive table-text-size">
-		<table class="table table-bordered table-sm">
-			<thead class="thead-light"><tr>
-				<th class="col-xs-1">#</th>
-				<th class="col-xs-1">Enable</th>
-				<th class="col-xs-1">Name</th>
-				<th class="col-xs-1">Type</th>
-				<th class="col-xs-1">Owner</th>
-				<th class="col-xs-1">Packets</th>
-				<th class="col-xs-1">CC Error</th>
-				<th class="col-xs-1">Frequency (kHz)</th>
-				<th class="col-xs-1">Delivery System</th>
-				<th class="col-xs-3">Path</th>
-				<th class="col-xs-3">Network Name</th>
-				<th class="col-xs-3">Channel Name</th>
-			</tr></thead>
-			<tbody id="body"></tbody>
-		</table>
+
+	<div class="card">
+		<div class="card-header fw-semibold">Frontend Overview</div>
+		<div class="table-responsive">
+			<table class="table table-sm table-hover align-middle small mb-0">
+				<thead>
+					<tr>
+						<th scope="col">#</th>
+						<th scope="col">Enable</th>
+						<th scope="col">Name</th>
+						<th scope="col">Type</th>
+						<th scope="col">Owner</th>
+						<th scope="col">Packets</th>
+						<th scope="col">CC Error</th>
+						<th scope="col">Frequency (kHz)</th>
+						<th scope="col">Delivery System</th>
+						<th scope="col">Path</th>
+						<th scope="col">Network Name</th>
+						<th scope="col">Channel Name</th>
+					</tr>
+				</thead>
+				<tbody id="body">
+					<tr><td colspan="12" class="text-center text-body-secondary">Loading...</td></tr>
+				</tbody>
+			</table>
+		</div>
 	</div>
-	<script>
-		// make menu
-		document.getElementById("menu").innerHTML = buildmenu();
-		setMenuItemActive("frontendoverview");
+</main>
 
-		updatePage();
+<script>
+	'use strict';
 
-		// Call the ajax refresh each refresh_time seconds
-		var refresh_time = 2000;
-		setInterval("updatePage()", refresh_time);
+	// These globals are used by the shared input handlers (addtableentry.js)
+	var filename = 'SatPI.xml';
+	var xmlLoaded = null;
+	var autoload = 1;
 
-	</script>
-</div>
-</div>
+	function buildcontent(xmlDoc) {
+		let page = '';
+		const streams = xmlDoc.getElementsByTagName('streamindex');
+		for (let index = 1; index <= streams.length; ++index) {
+			const streamID = 'stream' + index + ' ';
+			const attached = xmlDoc.querySelector(streamID + 'attached').textContent;
+			const status = Number(xmlDoc.querySelector(streamID + 'status').textContent);
+			if (attached === 'yes') {
+				page += (status === 31) ? '<tr class="table-success">' : '<tr class="table-info">';
+			} else {
+				page += '<tr>';
+			}
+			// Add shortcut to Frontend Info Pages
+			page += '<td align="left"> <a href="frontend.html#' + streamID + '">' +
+				xmlDoc.querySelector(streamID + 'streamindex').textContent + '</a></td>';
+			page += addTableEntry(xmlDoc, streamID + 'enable');
+			page += addTableEntry(xmlDoc, streamID + 'frontendname');
+			page += addTableEntry(xmlDoc, streamID + 'type');
+			page += addTableEntry(xmlDoc, streamID + 'owner');
+			page += addTableEntry(xmlDoc, streamID + 'spc');
+			page += addTableEntry(xmlDoc, streamID + 'totalCCErrors');
+			if (xmlDoc.querySelector(streamID + 'tunefreq')) {
+				page += addTableEntry(xmlDoc, streamID + 'tunefreq');
+			} else {
+				page += addTableEntry(xmlDoc, streamID + ' transformation ' + 'transformFreq');
+			}
+			page += addTableEntry(xmlDoc, streamID + 'delsys');
+			page += addTableEntry(xmlDoc, streamID + 'pathname');
+			page += addTableEntry(xmlDoc, streamID + 'networkname');
+			page += addTableEntry(xmlDoc, streamID + 'channelname');
+			page += '</tr>';
+		}
+		return page;
+	}
+
+	// Called with every loaded SatPI.xml
+	function onData(xml) {
+		// While an input field has the focus (autoload is 0) do not replace the fields
+		if (autoload !== 1) {
+			return;
+		}
+		xmlLoaded = xml;
+		const body = document.getElementById('body');
+		const content = buildcontent(xml);
+		if (content === '') {
+			body.innerHTML = '<tr><td colspan="12" class="text-center text-body-secondary">No frontends found</td></tr>';
+		} else {
+			body.innerHTML = content;
+			// The input fields are generated by addtableentry.js, give them the Bootstrap 5 look
+			SatPI.styleInputs(body);
+		}
+	}
+
+	// Show a warning when the server can not be reached (stopped, restarting)
+	function onStatus(ok) {
+		document.getElementById('connectionLost').classList.toggle('d-none', ok);
+	}
+
+	// make menu
+	document.getElementById('menu').innerHTML = buildmenu();
+	setMenuItemActive('frontendoverview');
+
+	// Refresh the overview each 2 seconds
+	SatPI.poll(filename, onData, onStatus, 2000);
+</script>
+
 </body>
 </html>
