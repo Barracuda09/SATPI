@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<title>SAT&gt;IP - Tables Page</title>
+
+<!-- Sets the light/dark theme, so it has to be loaded before the page is drawn -->
+<script src="assets/js/theme.js"></script>
+<link rel="stylesheet" href="assets/css/bootstrap5.min.css">
+<link rel="stylesheet" href="assets/css/fontawesome.min.css">
+<link rel="stylesheet" href="assets/css/satpi5.css">
+
+<script src="assets/js/bootstrap5.bundle.min.js" defer></script>
+<script src="assets/js/menu.js"></script>
+<script src="assets/js/satpi.js"></script>
+</head>
+<body>
+<div id="menu"></div>
+
+<main class="container-lg">
+	<div id="connectionLost" class="alert alert-warning d-none" role="alert">
+		<span class="fas fa-exclamation-triangle"></span>
+		<span class="connection-message">No connection to the SatPI server, retrying...</span>
+	</div>
+
+	<ul id="tabs" class="nav nav-tabs mb-3"></ul>
+	<div id="content"><div class="text-body-secondary">Loading...</div></div>
+</main>
+
+<script>
+	'use strict';
+
+	const esc = SatPI.escapeHtml;
+
+	// The stream (tab) that is shown, like 'stream1'
+	let currentStream = 'stream1';
+	// Number of tabs that are created
+	let tabCount = 0;
+	// The tab is chosen by the URL or by the user, so do not select an active frontend
+	let streamChosen = false;
+	let lastXml = null;
+	let lastHtml = null;
+
+	// Elementary stream types as used in the PMT: [name, kind]
+	const STREAM_TYPES = {
+		1: ['MPEG-1 video', 'video'],
+		2: ['MPEG-2 video', 'video'],
+		3: ['MPEG-1 audio', 'audio'],
+		4: ['MPEG-2 audio', 'audio'],
+		6: ['PES private data', 'other'],
+		15: ['AAC audio', 'audio'],
+		17: ['AAC audio (LATM)', 'audio'],
+		27: ['H.264 video', 'video'],
+		36: ['H.265 video', 'video']
+	};
+	const KIND_BADGE = { video: 'text-bg-primary', audio: 'text-bg-success', other: 'text-bg-secondary' };
+
+	// Direct child elements with the given name
+	function children(node, name) {
+		return Array.from(node.children).filter(function (child) {
+			return child.tagName === name;
+		});
+	}
+
+	// Text of the first element with the given name (also nested), or ''
+	function textOf(node, name) {
+		const element = node.getElementsByTagName(name)[0];
+		return element ? element.textContent : '';
+	}
+
+	function byNumber(key) {
+		return function (a, b) {
+			return Number(a[key]) - Number(b[key]);
+		};
+	}
+
+	function card(title, info, body) {
+		return '<div class="card mb-3"><div class="card-header fw-semibold">' + title + '</div>' +
+			(info ? '<div class="card-body py-2 small text-body-secondary">' + info + '</div>' : '') +
+			body + '</div>';
+	}
+
+	function table(headers, rows) {
+		let head = '';
+		headers.forEach(function (header) {
+			head += '<th scope="col">' + header + '</th>';
+		});
+		return '<div class="table-responsive"><table class="table table-sm table-striped align-middle mb-0">' +
+			'<thead><tr>' + head + '</tr></thead><tbody>' + rows + '</tbody></table></div>';
+	}
+
+	// The frequency/symbol rate in the NIT are BCD numbers, only converted for systems we know
+	function formatFrequency(msys, raw) {
+		const value = parseInt(raw, 10);
+		if (isNaN(value)) {
+			return esc(raw);
+		}
+		if (msys === 'dvbc') {
+			return String(+(value / 10000).toFixed(4)) + ' MHz';
+		}
+		if (msys === 'dvbs' || msys === 'dvbs2') {
+			return String(+(value / 100).toFixed(3)) + ' MHz';
+		}
+		return esc(raw);
+	}
+
+	function formatSymbolRate(msys, raw) {
+		const value = parseInt(raw, 10);
+		if (isNaN(value)) {
+			return esc(raw);
+		}
+		if (msys === 'dvbc' || msys === 'dvbs' || msys === 'dvbs2') {
+			return String(+(value / 10).toFixed(1)) + ' ksym/s';
+		}
+		return esc(raw);
+	}
+
+	// PAT: the PIDs of the PMTs
+	function patCard(filter) {
+		const pat = filter.getElementsByTagName('pat')[0];
+		const pmts = pat ? Array.from(pat.getElementsByTagName('pmt')) : [];
+		if (pmts.length === 0) {
+			return '';
+		}
+		let badges = '';
+		pmts.forEach(function (pmt) {
+			badges += '<span class="badge text-bg-secondary me-1 mb-1">' + esc(pmt.textContent) + '</span>';
+		});
+		return card('PAT <small class="fw-normal text-body-secondary">Program Association Table, ' +
+			pmts.length + ' PMT PIDs</small>', '', '<div class="card-body py-2">' + badges + '</div>');
+	}
+
+	// PMT: the services with their streams and CA information (names are from the SDT)
+	function pmtCard(filter, names) {
+		const pmtlist = filter.getElementsByTagName('pmtlist')[0];
+		const pmts = pmtlist ? children(pmtlist, 'pmt') : [];
+		if (pmts.length === 0) {
+			return '';
+		}
+		const services = pmts.map(function (pmt) {
+			return { pmt: pmt, serviceID: textOf(pmt, 'serviceID') };
+		});
+		services.sort(byNumber('serviceID'));
+		let rows = '';
+		services.forEach(function (service) {
+			const pmt = service.pmt;
+			let streams = '';
+			children(pmt, 'elementary').forEach(function (elementary) {
+				const type = Number(textOf(elementary, 'streamtype'));
+				const known = STREAM_TYPES[type];
+				const name = known ? known[0] : 'stream type ' + type;
+				const kind = known ? known[1] : 'other';
+				streams += '<span class="badge ' + KIND_BADGE[kind] + ' me-1 mb-1" title="Stream type ' + type + '">' +
+					esc(textOf(elementary, 'pid')) + ' &middot; ' + esc(name) + '</span>';
+			});
+			let ca = '';
+			Array.from(pmt.children).forEach(function (child) {
+				if (child.tagName.indexOf('caid_') === 0) {
+					ca += '<div class="small">CAID ' + esc(child.tagName.substring(5)) +
+						' <span class="text-body-secondary">ECM PID ' + esc(textOf(child, 'ecmPID')) +
+						', provider ' + esc(textOf(child, 'provid')) + '</span></div>';
+				}
+			});
+			rows += '<tr><td>' + esc(service.serviceID) + '</td><td>' + esc(names[service.serviceID] || '') +
+				'</td><td>' + esc(textOf(pmt, 'pid')) + '</td><td>' + streams + '</td><td>' +
+				(ca || '<span class="text-body-secondary">-</span>') + '</td></tr>';
+		});
+		return card('PMT <small class="fw-normal text-body-secondary">Program Map Table, ' + services.length +
+			' services</small>', '', table(['Service ID', 'Channel', 'PMT PID', 'Streams (PID)', 'CA (ECM)'], rows));
+	}
+
+	// SDT: all the services of this transport stream
+	function sdtCard(filter) {
+		const sdt = filter.getElementsByTagName('sdt')[0];
+		const services = sdt ? children(sdt, 'service').map(function (service) {
+			return {
+				serviceID: textOf(service, 'serviceID'),
+				networkName: textOf(service, 'networkName'),
+				channelName: textOf(service, 'channelName')
+			};
+		}) : [];
+		if (services.length === 0) {
+			return '';
+		}
+		services.sort(byNumber('serviceID'));
+		let rows = '';
+		services.forEach(function (service) {
+			rows += '<tr><td>' + esc(service.serviceID) + '</td><td>' + esc(service.networkName) +
+				'</td><td>' + esc(service.channelName) + '</td></tr>';
+		});
+		const info = 'Transport Stream ID <strong>' + esc(textOf(sdt, 'transportStreamID')) +
+			'</strong> &middot; Network ID <strong>' + esc(textOf(sdt, 'networkID')) + '</strong>';
+		return card('SDT <small class="fw-normal text-body-secondary">Service Description Table, ' +
+			services.length + ' services</small>', info, table(['Service ID', 'Network', 'Channel'], rows));
+	}
+
+	// NIT: the other transport streams of this network
+	function nitCard(filter) {
+		const nit = filter.getElementsByTagName('nit')[0];
+		if (!nit) {
+			return '';
+		}
+		const sdt = filter.getElementsByTagName('sdt')[0];
+		const currentTS = sdt ? textOf(sdt, 'transportStreamID') : '';
+		const entries = [];
+		Array.from(nit.children).forEach(function (child) {
+			if (child.tagName.indexOf('transportStreamID_') === 0) {
+				entries.push({
+					id: child.tagName.substring(18),
+					msys: textOf(child, 'msys'),
+					freq: textOf(child, 'freq'),
+					srate: textOf(child, 'srate'),
+					mtype: textOf(child, 'mtype'),
+					fec: textOf(child, 'fec'),
+					fecOut: textOf(child, 'fecOut')
+				});
+			}
+		});
+		if (entries.length === 0) {
+			return '';
+		}
+		entries.sort(byNumber('freq'));
+		let rows = '';
+		entries.forEach(function (entry) {
+			const current = entry.id === currentTS;
+			rows += '<tr' + (current ? ' class="table-active"' : '') + '><td>' + esc(entry.id) +
+				(current ? ' <span class="badge text-bg-success">current</span>' : '') + '</td><td>' +
+				esc(entry.msys) + '</td><td title="' + esc(entry.freq) + '">' + formatFrequency(entry.msys, entry.freq) +
+				'</td><td title="' + esc(entry.srate) + '">' + formatSymbolRate(entry.msys, entry.srate) +
+				'</td><td>' + esc(entry.mtype) + '</td><td>' + esc(entry.fec) + '</td><td>' + esc(entry.fecOut) +
+				'</td></tr>';
+		});
+		const info = 'Network ID <strong>' + esc(textOf(nit, 'networkID')) + '</strong> &middot; Network name <strong>' +
+			esc(textOf(nit, 'networkName')) + '</strong>';
+		return card('NIT <small class="fw-normal text-body-secondary">Network Information Table, ' +
+			entries.length + ' transport streams</small>', info,
+			table(['Transport Stream ID', 'System', 'Frequency', 'Symbol rate', 'Modulation', 'FEC', 'FEC outer'], rows));
+	}
+
+	function buildContent(xmlDoc) {
+		const stream = xmlDoc.getElementsByTagName(currentStream)[0];
+		const filter = stream ? stream.getElementsByTagName('filter')[0] : null;
+		if (!filter) {
+			return '<div class="text-body-secondary">This frontend is not available</div>';
+		}
+		// Names of the services (from the SDT), used in the PMT table
+		const names = {};
+		const sdt = filter.getElementsByTagName('sdt')[0];
+		if (sdt) {
+			children(sdt, 'service').forEach(function (service) {
+				names[textOf(service, 'serviceID')] = textOf(service, 'channelName');
+			});
+		}
+
+		const cards = patCard(filter) + pmtCard(filter, names) + sdtCard(filter) + nitCard(filter);
+		let page = '';
+		if (textOf(stream, 'attached') === 'yes') {
+			page += '<h2 class="h5 mb-3">' + esc(textOf(filter, 'channelname')) +
+				' <small class="text-body-secondary">' + esc(textOf(filter, 'networkname')) + ' &middot; ' +
+				esc(textOf(stream, 'tunefreq')) + ' kHz</small></h2>';
+		}
+		if (cards === '') {
+			page += '<div class="alert alert-info" role="status">No table data (PAT, PMT, SDT, NIT) available. ' +
+				'The tables are only available while the frontend is active.</div>';
+		}
+		return page + cards;
+	}
+
+	// Create a tab for each frontend (only when the number of frontends is changed)
+	function updateTabs(xmlDoc) {
+		const count = xmlDoc.getElementsByTagName('streamindex').length;
+		if (count !== tabCount) {
+			tabCount = count;
+			let tabs = '';
+			for (let i = 1; i <= count; ++i) {
+				const streamIndex = SatPI.xmlText(xmlDoc, 'stream' + i, 'streamindex');
+				tabs += '<li class="nav-item"><button type="button" class="nav-link" data-stream="stream' +
+					streamIndex + '">Frontend ' + streamIndex +
+					' <span class="fas fa-circle text-danger ms-1 small" role="img" aria-label="Not active" title="Not active"></span></button></li>';
+			}
+			document.getElementById('tabs').innerHTML = tabs;
+		}
+		// Show which frontends are active (green) and which are not (red)
+		document.querySelectorAll('#tabs .nav-link').forEach(function (button) {
+			const attached = SatPI.xmlText(xmlDoc, button.dataset.stream, 'attached') === 'yes';
+			const dot = button.querySelector('.fas');
+			dot.classList.toggle('text-success', attached);
+			dot.classList.toggle('text-danger', !attached);
+			dot.setAttribute('aria-label', attached ? 'Active' : 'Not active');
+			dot.setAttribute('title', attached ? 'Active' : 'Not active');
+		});
+		markActiveTab();
+	}
+
+	function markActiveTab() {
+		document.querySelectorAll('#tabs .nav-link').forEach(function (button) {
+			const active = button.dataset.stream === currentStream;
+			button.classList.toggle('active', active);
+			if (active) {
+				button.setAttribute('aria-current', 'page');
+			} else {
+				button.removeAttribute('aria-current');
+			}
+		});
+	}
+
+	function render() {
+		if (lastXml === null) {
+			return;
+		}
+		const html = buildContent(lastXml);
+		// Do not touch the page when nothing is changed (keeps a text selection)
+		if (html !== lastHtml) {
+			lastHtml = html;
+			document.getElementById('content').innerHTML = html;
+		}
+	}
+
+	function selectStream(stream) {
+		if (!/^stream\d+$/.test(stream)) {
+			return;
+		}
+		streamChosen = true;
+		currentStream = stream;
+		history.replaceState(null, '', '#' + stream);
+		markActiveTab();
+		render();
+	}
+
+	// Called with every loaded SatPI.xml
+	function onData(xml) {
+		lastXml = xml;
+		// When no frontend is chosen, show the first one that is active
+		if (!streamChosen) {
+			for (let i = 1; i <= xml.getElementsByTagName('streamindex').length; ++i) {
+				if (SatPI.xmlText(xml, 'stream' + i, 'attached') === 'yes') {
+					currentStream = 'stream' + SatPI.xmlText(xml, 'stream' + i, 'streamindex');
+					break;
+				}
+			}
+			streamChosen = true;
+		}
+		updateTabs(xml);
+		render();
+	}
+
+	// Show a warning when the server can not be reached (stopped, restarting)
+	function onStatus(ok) {
+		document.getElementById('connectionLost').classList.toggle('d-none', ok);
+	}
+
+	document.getElementById('tabs').addEventListener('click', function (event) {
+		const button = event.target.closest('button[data-stream]');
+		if (button) {
+			selectStream(button.dataset.stream);
+		}
+	});
+
+	// Also show the frontend that is in the URL (like tables.html#stream2)
+	function streamFromHash() {
+		let hash = '';
+		try {
+			hash = decodeURIComponent(location.hash.substring(1)).trim();
+		} catch (e) {
+			// Invalid URL
+		}
+		return /^stream\d+$/.test(hash) ? hash : null;
+	}
+	window.addEventListener('hashchange', function () {
+		const stream = streamFromHash();
+		if (stream !== null) {
+			selectStream(stream);
+		}
+	});
+	if (streamFromHash() !== null) {
+		currentStream = streamFromHash();
+		streamChosen = true;
+	}
+
+	// make menu
+	document.getElementById('menu').innerHTML = buildmenu();
+	setMenuItemActive('tables');
+
+	// Refresh the tables each 2 seconds
+	SatPI.poll('SatPI.xml', onData, onStatus, 2000);
+</script>
+
+</body>
+</html>
