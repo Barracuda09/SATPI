@@ -1,0 +1,54 @@
+/* Extra styles for the pages that use Bootstrap 5 (do not load stylesheet.css on these pages,
+   that file imports Bootstrap 4). */
+
+body {
+	/* room for the fixed navigation bar */
+	padding-top: 4.5rem;
+	padding-bottom: 2rem;
+}
+
+.small-text-size {
+	padding: 0;
+	font-size: 0.75rem;
+}
+
+.table th[scope="row"] {
+	width: 14rem;
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+/* Input fields that are generated in tables (addtableentry.js) */
+.table .form-control-sm,
+.table .form-select-sm {
+	min-width: 6rem;
+}
+
+.table input.form-check-input {
+	margin-top: 0;
+}
+
+/* Log page */
+.log-box {
+	height: calc(100vh - 13rem);
+	min-height: 15rem;
+	overflow: auto;
+	padding: 0.5rem;
+	font-size: 0.75rem;
+	background-color: var(--bs-tertiary-bg);
+}
+
+.log-line {
+	white-space: pre;
+}
+
+/* Configuration page */
+.table-config td:first-child {
+	width: 18rem;
+	font-weight: 600;
+}
+
+.table-config .form-control-sm,
+.table-config .form-select-sm {
+	max-width: 30rem;
+}
