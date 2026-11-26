@@ -24,6 +24,7 @@
 #include <StringConverter.h>
 #include <Unused.h>
 
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <sstream>
@@ -79,8 +80,18 @@ class XMLSupport {
 			stream.setf(std::ios::fixed);
 			stream.precision(4);
 			stream << type;
+			return escapeXMLString(stream.str());
+		}
+
+		/// Escape a (UTF-8) string, so it can be used as text in an XML document. Everything
+		/// that is not allowed in XML 1.0 is removed (control characters, invalid UTF-8,
+		/// surrogates and so on). Valid UTF-8 is kept as is, the XML is UTF-8.
+		static std::string escapeXMLString(const std::string &str) {
 			std::string xml;
-			for (const char c : stream.str()) {
+			xml.reserve(str.size());
+			const std::size_t size = str.size();
+			for (std::size_t i = 0; i < size; ++i) {
+				const unsigned char c = static_cast<unsigned char>(str[i]);
 				if (c == '&') {
 					xml += "&amp;";
 				} else if (c == '"') {
@@ -91,15 +102,36 @@ class XMLSupport {
 					xml += "&gt;";
 				} else if (c == '<') {
 					xml += "&lt;";
-				} else {
-					if (c >= 0x20 && c <= 0x7A) {
-						xml += c;
-					} else {
-						xml += "&#";
-						xml += std::to_string(c);
-						xml += ";";
+				} else if (c >= 0x20 && c <= 0x7A) {
+					xml += static_cast<char>(c);
+				} else if (c == '\t' || c == '\n' || c == '\r' || (c >= 0x7B && c <= 0x7E)) {
+					xml += "&#";
+					xml += std::to_string(static_cast<unsigned int>(c));
+					xml += ";";
+				} else if (c >= 0xC2 && c <= 0xF4) {
+					// Multi byte UTF-8 sequence, only keep it when it is valid
+					const std::size_t extra = (c <= 0xDF) ? 1 : ((c <= 0xEF) ? 2 : 3);
+					bool valid = (i + extra < size);
+					uint32_t cp = (extra == 1) ? (c & 0x1F) : ((extra == 2) ? (c & 0x0F) : (c & 0x07));
+					for (std::size_t k = 1; valid && k <= extra; ++k) {
+						const unsigned char next = static_cast<unsigned char>(str[i + k]);
+						if ((next & 0xC0) == 0x80) {
+							cp = (cp << 6) | (next & 0x3F);
+						} else {
+							valid = false;
+						}
+					}
+					// Overlong, out of range, surrogates, C1 control characters and non characters
+					if (valid && ((extra == 2 && cp < 0x800) || (extra == 3 && (cp < 0x10000 || cp > 0x10FFFF)) ||
+							(cp >= 0xD800 && cp <= 0xDFFF) || (cp >= 0x80 && cp <= 0x9F) || cp == 0xFFFE || cp == 0xFFFF)) {
+						valid = false;
+					}
+					if (valid) {
+						xml.append(str, i, extra + 1);
+						i += extra;
 					}
 				}
+				// Else: not allowed in XML (control characters, invalid UTF-8), skip it
 			}
 			return xml;
 		}
