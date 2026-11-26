@@ -1,38 +1,40 @@
 <!DOCTYPE html>
-<html>
+<html lang="en" data-bs-theme="light">
 <head>
-<meta http-equiv="X-UA-Compatible" content="IE=edge">
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" type="text/css" href="assets/css/stylesheet.css">
-<link rel="stylesheet" type="text/css" href="assets/css/fontawesome.min.css">
 
-<title>SAT>IP Contact Page</title>
+<title>SAT&gt;IP Contact Page</title>
 
+<!-- Sets the light/dark theme, so it has to be loaded before the page is drawn -->
+<script src="assets/js/theme.js"></script>
+<link rel="stylesheet" href="assets/css/bootstrap5.min.css">
+<link rel="stylesheet" href="assets/css/fontawesome.min.css">
+<link rel="stylesheet" href="assets/css/satpi5.css">
+
+<script src="assets/js/bootstrap5.bundle.min.js" defer></script>
 <script src="assets/js/menu.js"></script>
-<script src="assets/js/loadxmldoc.js"></script>
-<script src="assets/js/jquery.min.js"></script>
-<script src="assets/js/bootstrap.min.js"></script>
 </head>
 <body>
 <div id="menu"></div>
 
-<div class="p-1">
-<div class=" window-start container border rounded-bottom">
-	<div class="window-name">
-		<p>Contact</p>
+<main class="container-lg">
+	<div class="card">
+		<div class="card-header fw-semibold">Contact</div>
+		<div class="card-body">
+			<p>If you like to contact me, you can do so by sending an email to:</p>
+			<p class="mb-0">mpostema09 -at- gmail.com</p>
+		</div>
 	</div>
-	<div class="p-1 small-text-size">
-		<p>If you like to contact me, you can do so by sending an email to:<br><br>
-		mpostema09 -at- gmail.com</p>
-	</div>
+</main>
 
-	<script>
-		// make menu
-		document.getElementById("menu").innerHTML = buildmenu();
-		setMenuItemActive("contact");
-	</script>
-</div>
-</div>
+<script>
+	'use strict';
+
+	// make menu
+	document.getElementById('menu').innerHTML = buildmenu();
+	setMenuItemActive('contact');
+</script>
 
 </body>
 </html>

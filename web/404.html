@@ -1,36 +1,43 @@
 <!DOCTYPE html>
-<html>
+<html lang="en" data-bs-theme="light">
 <head>
-<meta http-equiv="X-UA-Compatible" content="IE=edge">
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" type="text/css" href="assets/css/bootstrap.min.css">
-<link rel="stylesheet" type="text/css" href="assets/css/stylesheet.css">
 
 <title>404 Not Found</title>
 
-<script src="assets/js/menu.js"></script>
-<script src="assets/js/loadxmldoc.js"></script>
-<script src="assets/js/jquery.min.js"></script>
-<script src="assets/js/bootstrap.min.js"></script>
+<!-- Sets the light/dark theme, so it has to be loaded before the page is drawn -->
+<script src="assets/js/theme.js"></script>
+<link rel="stylesheet" href="assets/css/bootstrap5.min.css">
+<link rel="stylesheet" href="assets/css/fontawesome.min.css">
+<link rel="stylesheet" href="assets/css/satpi5.css">
 
+<script src="assets/js/bootstrap5.bundle.min.js" defer></script>
+<script src="assets/js/menu.js"></script>
 </head>
 <body>
 <div id="menu"></div>
 
-<div class="container-fluid">
-	<div class="start">
-		<h1>404 Not Found</h1>
-
-		<div id="content"></div>
-
-		<script>
-			// make menu
-			document.getElementById("menu").innerHTML = buildmenu();
-			setMenuItemActive("index");
-		</script>
-
+<main class="container-lg">
+	<div class="card">
+		<div class="card-header fw-semibold">404 Not Found</div>
+		<div class="card-body">
+			<p>The page <code id="requested"></code> could not be found.</p>
+			<a href="index.html" class="btn btn-primary"><span class="fas fa-home"></span> Home</a>
+		</div>
 	</div>
-</div>
+</main>
+
+<script>
+	'use strict';
+
+	// Show what was requested
+	document.getElementById('requested').textContent = location.pathname;
+
+	// make menu
+	document.getElementById('menu').innerHTML = buildmenu();
+	setMenuItemActive('index');
+</script>
 
 </body>
 </html>

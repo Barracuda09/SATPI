@@ -1,47 +1,53 @@
 <!DOCTYPE html>
-<html>
+<html lang="en" data-bs-theme="light">
 <head>
-<meta http-equiv="X-UA-Compatible" content="IE=edge">
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" type="text/css" href="assets/css/stylesheet.css">
-<link rel="stylesheet" type="text/css" href="assets/css/fontawesome.min.css">
 
-<title>SAT>IP About Page</title>
+<title>SAT&gt;IP About Page</title>
 
+<!-- Sets the light/dark theme, so it has to be loaded before the page is drawn -->
+<script src="assets/js/theme.js"></script>
+<link rel="stylesheet" href="assets/css/bootstrap5.min.css">
+<link rel="stylesheet" href="assets/css/fontawesome.min.css">
+<link rel="stylesheet" href="assets/css/satpi5.css">
+
+<script src="assets/js/bootstrap5.bundle.min.js" defer></script>
 <script src="assets/js/menu.js"></script>
-<script src="assets/js/loadxmldoc.js"></script>
-<script src="assets/js/jquery.min.js"></script>
-<script src="assets/js/bootstrap.min.js"></script>
 </head>
 <body>
 <div id="menu"></div>
 
-<div class="p-1">
-<div class="window-start container border rounded-bottom">
-	<div class="window-name">
-		<p>About</p>
-	</div>
-	<div class="p-1 small-text-size">
-		<p>SatPI is an SAT>IP server which supports:<br>
-		DVB-C DVB-T/T2 and DVB-S/S2<br><br>
-		==============================================<br><br>
-		Thanks go out to:<br><br>
-		logicencoder for his excellent contributions<br>
-		Baris Altuncay for his contributions<br>
-		Axel Hartmann for kindly suppling hardware<br>
-		APfutura for kindly suppling hardware<br>
-		Impex-Sat GmbH & Co. KG for kindly suppling hardware<br>
-		All who have donated via the 'Sponsor' button on my github<br>
-		All who have tested this Software and gave feedback</p>
-	</div>
+<main class="container-lg">
+	<div class="card">
+		<div class="card-header fw-semibold">About</div>
+		<div class="card-body">
+			<p>SatPI is an SAT&gt;IP server which supports:<br>
+			DVB-C DVB-T/T2 and DVB-S/S2</p>
 
-	<script>
-		// make menu
-		document.getElementById("menu").innerHTML = buildmenu();
-		setMenuItemActive("about");
-	</script>
-</div>
-</div>
+			<hr>
+
+			<h2 class="h6">Thanks go out to:</h2>
+			<ul class="mb-0">
+				<li>logicencoder for his excellent contributions</li>
+				<li>Baris Altuncay for his contributions</li>
+				<li>Axel Hartmann for kindly supplying hardware</li>
+				<li>APfutura for kindly supplying hardware</li>
+				<li>Impex-Sat GmbH &amp; Co. KG for kindly supplying hardware</li>
+				<li>All who have donated via the 'Sponsor' button on my github</li>
+				<li>All who have tested this Software and gave feedback</li>
+			</ul>
+		</div>
+	</div>
+</main>
+
+<script>
+	'use strict';
+
+	// make menu
+	document.getElementById('menu').innerHTML = buildmenu();
+	setMenuItemActive('about');
+</script>
 
 </body>
 </html>
