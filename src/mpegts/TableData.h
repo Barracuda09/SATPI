@@ -125,6 +125,13 @@ class TableData {
 		///
 		const char* getTableTXT(int tableID) const noexcept;
 
+		/// Convert a DVB text (ETSI EN 300 468 Annex A) to UTF-8 and append it to @a str.
+		/// Supported are the default table (used as ISO 8859-1), ISO 8859-2, -5, -7, -9, -15,
+		/// UCS-2 and UTF-8. Of other tables only the ASCII characters are kept. Control codes
+		/// (like the NUL at the end) and invalid characters are removed, so the result is valid
+		/// UTF-8 without control characters (and can be used in XML).
+		static void copyToUTF8(std::string &str, const unsigned char* ptr, std::size_t len);
+
 		///
 		uint8_t getByte(size_t &i, const unsigned char* buf) const noexcept {
 			uint8_t d = buf[i];

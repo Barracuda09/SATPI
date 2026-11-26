@@ -150,6 +150,7 @@ void NIT::clear() noexcept {
 	TableData::clear();
 	_table.clear();
 	_nid = 0;
+	_networkName.clear();
 }
 
 // =============================================================================
@@ -199,11 +200,10 @@ void NIT::parse(const FeID id) {
 				const size_t descLenEnd = getByte(index, data) + index;
 				switch (tag) {
 					case 0x40: { // networkNameDescriptor
-						while (index < descLenEnd) {
-							if (const char c = static_cast<char>(getByte(index, data)); c > 0) {
-								_networkName += c;
-							}
-						}
+						// Every section has the same name, so do not add it again
+						_networkName.clear();
+						copyToUTF8(_networkName, &data[index], descLenEnd - index);
+						index = descLenEnd;
 						SB_LOG_INFO(MPEGTS_TABLES, "Frontend: @#1, NIT - Network Name Descriptor: @#2", id, _networkName);
 						break;
 					}

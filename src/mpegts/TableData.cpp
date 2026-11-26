@@ -92,6 +92,140 @@ namespace {
 		0xafb010b1, 0xab710d06, 0xa6322bdf, 0xa2f33668,
 		0xbcb4666d, 0xb8757bda, 0xb5365d03, 0xb1f740b4
 	};
+
+	/// The character tables that are supported for DVB text
+	enum class TextTable {
+		Latin1,      ///< Default table (used as ISO 8859-1)
+		ISO8859_2,
+		ISO8859_5,
+		ISO8859_7,
+		ISO8859_9,
+		ISO8859_15,
+		UTF8,
+		UCS2,
+		Unsupported  ///< Only the ASCII characters are kept
+	};
+
+	/// ISO 8859-2 (Latin-2) 0xA0 - 0xFF
+	constexpr std::array<uint16_t, 96> ISO8859_2_TABLE {
+		0x00A0, 0x0104, 0x02D8, 0x0141, 0x00A4, 0x013D, 0x015A, 0x00A7,
+		0x00A8, 0x0160, 0x015E, 0x0164, 0x0179, 0x00AD, 0x017D, 0x017B,
+		0x00B0, 0x0105, 0x02DB, 0x0142, 0x00B4, 0x013E, 0x015B, 0x02C7,
+		0x00B8, 0x0161, 0x015F, 0x0165, 0x017A, 0x02DD, 0x017E, 0x017C,
+		0x0154, 0x00C1, 0x00C2, 0x0102, 0x00C4, 0x0139, 0x0106, 0x00C7,
+		0x010C, 0x00C9, 0x0118, 0x00CB, 0x011A, 0x00CD, 0x00CE, 0x010E,
+		0x0110, 0x0143, 0x0147, 0x00D3, 0x00D4, 0x0150, 0x00D6, 0x00D7,
+		0x0158, 0x016E, 0x00DA, 0x0170, 0x00DC, 0x00DD, 0x0162, 0x00DF,
+		0x0155, 0x00E1, 0x00E2, 0x0103, 0x00E4, 0x013A, 0x0107, 0x00E7,
+		0x010D, 0x00E9, 0x0119, 0x00EB, 0x011B, 0x00ED, 0x00EE, 0x010F,
+		0x0111, 0x0144, 0x0148, 0x00F3, 0x00F4, 0x0151, 0x00F6, 0x00F7,
+		0x0159, 0x016F, 0x00FA, 0x0171, 0x00FC, 0x00FD, 0x0163, 0x02D9
+	};
+
+	/// ISO 8859-7 (Greek) 0xA0 - 0xBF (0 = not defined), 0xC0 and up is linear
+	constexpr std::array<uint16_t, 32> ISO8859_7_TABLE {
+		0x00A0, 0x2018, 0x2019, 0x00A3, 0x20AC, 0x20AF, 0x00A6, 0x00A7,
+		0x00A8, 0x00A9, 0x037A, 0x00AB, 0x00AC, 0x00AD, 0x0000, 0x2015,
+		0x00B0, 0x00B1, 0x00B2, 0x00B3, 0x0384, 0x0385, 0x0386, 0x00B7,
+		0x0388, 0x0389, 0x038A, 0x00BB, 0x038C, 0x00BD, 0x038E, 0x038F
+	};
+
+	/// Map a byte (0xA0 - 0xFF) of a single byte table to Unicode, 0 when there is no mapping
+	uint32_t mapHighByte(const TextTable table, const unsigned char b) {
+		switch (table) {
+			case TextTable::Latin1:
+				return b;
+			case TextTable::ISO8859_2:
+				return ISO8859_2_TABLE[b - 0xA0];
+			case TextTable::ISO8859_5:
+				if (b == 0xA0 || b == 0xAD) {
+					return b;
+				}
+				if (b == 0xF0) {
+					return 0x2116;
+				}
+				if (b == 0xFD) {
+					return 0x00A7;
+				}
+				if (b <= 0xAC) {
+					return 0x0401 + (b - 0xA1);
+				}
+				if (b <= 0xAF) {
+					return 0x040E + (b - 0xAE);
+				}
+				if (b <= 0xEF) {
+					return 0x0410 + (b - 0xB0);
+				}
+				if (b <= 0xFC) {
+					return 0x0451 + (b - 0xF1);
+				}
+				return 0x045E + (b - 0xFE);
+			case TextTable::ISO8859_7:
+				if (b < 0xC0) {
+					return ISO8859_7_TABLE[b - 0xA0];
+				}
+				if (b == 0xD2 || b == 0xFF) {
+					return 0;
+				}
+				return 0x0390 + (b - 0xC0);
+			case TextTable::ISO8859_9:
+				switch (b) {
+					case 0xD0: return 0x011E;
+					case 0xDD: return 0x0130;
+					case 0xDE: return 0x015E;
+					case 0xF0: return 0x011F;
+					case 0xFD: return 0x0131;
+					case 0xFE: return 0x015F;
+					default:   return b;
+				}
+			case TextTable::ISO8859_15:
+				switch (b) {
+					case 0xA4: return 0x20AC;
+					case 0xA6: return 0x0160;
+					case 0xA8: return 0x0161;
+					case 0xB4: return 0x017D;
+					case 0xB8: return 0x017E;
+					case 0xBC: return 0x0152;
+					case 0xBD: return 0x0153;
+					case 0xBE: return 0x0178;
+					default:   return b;
+				}
+			default:
+				return 0;
+		}
+	}
+
+	/// Append the code point as UTF-8
+	void appendUTF8(std::string &str, const uint32_t cp) {
+		if (cp < 0x80) {
+			str.append(1, static_cast<char>(cp));
+		} else if (cp < 0x800) {
+			str.append(1, static_cast<char>(0xC0 | (cp >> 6)));
+			str.append(1, static_cast<char>(0x80 | (cp & 0x3F)));
+		} else if (cp < 0x10000) {
+			str.append(1, static_cast<char>(0xE0 | (cp >> 12)));
+			str.append(1, static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+			str.append(1, static_cast<char>(0x80 | (cp & 0x3F)));
+		} else {
+			str.append(1, static_cast<char>(0xF0 | (cp >> 18)));
+			str.append(1, static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+			str.append(1, static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+			str.append(1, static_cast<char>(0x80 | (cp & 0x3F)));
+		}
+	}
+
+	/// Append a character, control codes and characters that are not allowed are removed
+	void appendChar(std::string &str, const uint32_t cp) {
+		if (cp == 0x8A || cp == 0xE08A) {
+			// DVB control code for a line break
+			str.append(1, ' ');
+		} else if (cp < 0x20 || (cp >= 0x7F && cp <= 0x9F) || (cp >= 0xE080 && cp <= 0xE09F) ||
+				(cp >= 0xD800 && cp <= 0xDFFF) || cp == 0xFFFE || cp == 0xFFFF || cp > 0x10FFFF) {
+			// Control codes (like the NUL at the end of a text) are not for us
+		} else {
+			appendUTF8(str, cp);
+		}
+	}
 }
 
 // =============================================================================
@@ -104,6 +238,128 @@ uint32_t TableData::calculateCRC32(const unsigned char* data, const std::size_t 
 		crc = (crc << 8) ^ globalCRC32Table[((crc >> 24) ^ (data[i] & 0xff)) & 0xff];
 	}
 	return crc;
+}
+
+void TableData::copyToUTF8(std::string &str, const unsigned char* ptr, const std::size_t len) {
+	if (ptr == nullptr || len == 0) {
+		return;
+	}
+	// The first byte(s) can select the character table
+	TextTable table = TextTable::Latin1;
+	std::size_t i = 0;
+	if (ptr[0] < 0x20) {
+		i = 1;
+		switch (ptr[0]) {
+			case 0x01:
+				table = TextTable::ISO8859_5;
+				break;
+			case 0x03:
+				table = TextTable::ISO8859_7;
+				break;
+			case 0x05:
+				table = TextTable::ISO8859_9;
+				break;
+			case 0x0B:
+				table = TextTable::ISO8859_15;
+				break;
+			case 0x10:
+				// Followed by two bytes: 0x00 and the number of the ISO 8859 part
+				i = 3;
+				table = TextTable::Unsupported;
+				if (len >= 3 && ptr[1] == 0x00) {
+					switch (ptr[2]) {
+						case 1:  table = TextTable::Latin1;     break;
+						case 2:  table = TextTable::ISO8859_2;  break;
+						case 5:  table = TextTable::ISO8859_5;  break;
+						case 7:  table = TextTable::ISO8859_7;  break;
+						case 9:  table = TextTable::ISO8859_9;  break;
+						case 15: table = TextTable::ISO8859_15; break;
+						default: break;
+					}
+				}
+				break;
+			case 0x11:
+				table = TextTable::UCS2;
+				break;
+			case 0x15:
+				table = TextTable::UTF8;
+				break;
+			case 0x1F:
+				// Followed by one byte: encoding_type_id
+				i = 2;
+				table = TextTable::Unsupported;
+				break;
+			default:
+				// Not supported (or reserved) table
+				table = TextTable::Unsupported;
+				break;
+		}
+	}
+
+	if (table == TextTable::UCS2) {
+		for (; i + 1 < len; i += 2) {
+			appendChar(str, (static_cast<uint32_t>(ptr[i]) << 8) | ptr[i + 1]);
+		}
+	} else if (table == TextTable::UTF8) {
+		while (i < len) {
+			const unsigned char b = ptr[i];
+			if (b < 0x80) {
+				appendChar(str, b);
+				++i;
+				continue;
+			}
+			std::size_t extra = 0;
+			uint32_t cp = 0;
+			if (b >= 0xC2 && b <= 0xDF) {
+				extra = 1;
+				cp = b & 0x1F;
+			} else if (b >= 0xE0 && b <= 0xEF) {
+				extra = 2;
+				cp = b & 0x0F;
+			} else if (b >= 0xF0 && b <= 0xF4) {
+				extra = 3;
+				cp = b & 0x07;
+			} else {
+				// Invalid byte
+				++i;
+				continue;
+			}
+			if (i + extra >= len) {
+				// Incomplete sequence at the end
+				break;
+			}
+			bool valid = true;
+			for (std::size_t k = 1; k <= extra; ++k) {
+				if ((ptr[i + k] & 0xC0) != 0x80) {
+					valid = false;
+					break;
+				}
+				cp = (cp << 6) | (ptr[i + k] & 0x3F);
+			}
+			if (!valid) {
+				++i;
+				continue;
+			}
+			// Skip overlong sequences, appendChar skips the other not allowed characters
+			if ((extra == 2 && cp < 0x800) || (extra == 3 && cp < 0x10000)) {
+				i += extra + 1;
+				continue;
+			}
+			appendChar(str, cp);
+			i += extra + 1;
+		}
+	} else {
+		// Single byte tables
+		for (; i < len; ++i) {
+			const unsigned char b = ptr[i];
+			if (b < 0xA0) {
+				// ASCII and the control codes, appendChar handles those
+				appendChar(str, b);
+			} else if (const uint32_t cp = mapHighByte(table, b); cp != 0) {
+				appendChar(str, cp);
+			}
+		}
+	}
 }
 
 // =============================================================================
