@@ -93,6 +93,10 @@ namespace decrypt::dvbapi {
 	void Client::decrypt(const FeIndex index, const FeID id, mpegts::PacketBuffer &buffer) {
 		if (_connected && _enabled) {
 			const input::dvb::SpFrontendDecryptInterface frontend = _streamManager.getFrontendDecryptInterface(index);
+			if (!frontend) {
+				// This device (like Child PIPE, File or Streamer) is not a DVB frontend, so nothing to decrypt
+				return;
+			}
 			const unsigned int maxBatchSize = frontend->getMaximumBatchSize();
 			const std::size_t size = buffer.getNumberOfCompletedPackets();
 			for (std::size_t i = 0; i < size; ++i) {
@@ -194,6 +198,10 @@ namespace decrypt::dvbapi {
 
 	bool Client::stopDecrypt(const FeIndex index, const FeID id) {
 		const input::dvb::SpFrontendDecryptInterface frontend = _streamManager.getFrontendDecryptInterface(index);
+		if (!frontend) {
+			// This device (like Child PIPE, File or Streamer) is not a DVB frontend, there was nothing to decrypt
+			return true;
+		}
 		if (_connected) {
 			// Stop 9F 80 3f 04 83 02 00 <demux index>
 			const int demux = index.getID() + _adapterOffset;
