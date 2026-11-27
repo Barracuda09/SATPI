@@ -236,8 +236,13 @@ void NIT::parse(const FeID id) {
 							const int mtype = (d1 & 0x3);
 							const int rolloff = ((d1 >> 3) & 0x3);
 							const int sb = d2 >> 4;
-							const int fec = d2 & 0x3;
-							entry.msys = "dvbs2";
+							const int fec = d2 & 0xF;
+							entry.msys = (msys == 1) ? "dvbs2" : "dvbs";
+							entry.freq = StringConverter::toStringFrom4BitBCD(freq, 8);
+							entry.srate = StringConverter::toStringFrom4BitBCD(sb, 7);
+							entry.mtype = mtypeSatTostring(mtype);
+							entry.fec = fecInnerTostring(fec);
+							_table.emplace_back(entry);
 							SB_LOG_INFO(MPEGTS_TABLES, "Frontend: @#1, NIT - TID: @#2  ID: @#3  Orbit: @#4  WEFlag: @#5  Freq: @#6  SymbolRate: @#7  msys: @#8  mtype: @#9  fec: @#10  pol: @#11  ro: @#12", id,
 								entry.transportStreamID,
 								HEX(entry.originalNetworkID, 4),
