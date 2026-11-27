@@ -21,22 +21,44 @@
 #define MPEGTS_GENERATOR_H_INCLUDE MPEGTS_GENERATOR_H_INCLUDE
 
 #include <Defs.h>
-#include <FwDecl.h>
-#include <Log.h>
-#include <base/Mutex.h>
 #include <base/M3UParser.h>
-#include <mpegts/NIT.h>
-#include <mpegts/PAT.h>
-#include <mpegts/PCR.h>
-#include <mpegts/PMT.h>
-#include <mpegts/SDT.h>
+#include <base/Mutex.h>
+#include <mpegts/TableData.h>
 
-FW_DECL_NS1(mpegts, PacketBuffer);
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
 
 namespace mpegts {
 
-/// The class @c Generator will generate PSI metadata for a given TransformationMap
+/// The class @c Generator will generate PSI metadata for a given TransformationMap.
+/// It generates the tables of a 'virtual' Transport Stream that advertises the
+/// frequencies of the TransformationMap, so a client can find them by scanning
+/// the network:
+/// - PAT: only the NIT (there are no services in this Transport Stream)
+/// - SDT: for this Transport Stream, without services
+/// - NIT: this Transport Stream and every frequency of the TransformationMap
+///        as a transponder (with a delivery system descriptor)
+/// When a client tunes to one of those frequencies, the Transport Stream (with its own
+/// PAT, PMT and SDT) of the transformed request is used.
 class Generator {
+		// =========================================================================
+		//  -- Defines -------------------------------------------------------------
+		// =========================================================================
+	public:
+
+		/// The delivery system that is used for the transponders in the NIT
+		enum class DeliverySystem {
+			DVB_C,
+			DVB_S2
+		};
+
+		static constexpr std::size_t PACKET_SIZE = 188;
+		static constexpr int PAT_PID = 0x0000;
+		static constexpr int NIT_PID = 0x0010;
+		static constexpr int SDT_PID = 0x0011;
+
 		// =========================================================================
 		//  -- Constructors and destructor -----------------------------------------
 		// =========================================================================
@@ -51,24 +73,72 @@ class Generator {
 		// =========================================================================
 	public:
 
-		/// This will generate PSI metadata for the given TransformationMap
-		/// @param feID specifies the frontend ID
+		/// Forget what is generated, the next call to generatePSIFrom will generate
+		/// all the tables again. Use this when a new session starts.
+		void reset();
+
+		/// Get the TS packets of the tables that should be sent now. The tables
+		/// are repeated with their own interval (PAT 100 ms, SDT 500 ms, NIT 1 s).
+		/// This will (re)generate the tables when the TransformationMap is changed.
+		/// @param id specifies the frontend ID
 		/// @param info specifies the info for generating the PSI metadata
+		/// @param system specifies the delivery system to use in the NIT
+		/// @param scanFreq specifies the frequency (MHz) of this Transport Stream
+		/// @param maxSize specifies the maximum number of bytes that is returned
+		/// @return TS packets (always a multiple of 188 bytes) that fit in maxSize,
+		/// the packets that did not fit are returned with the next call
 		TSData generatePSIFrom(
-				FeID id, const base::M3UParser::TransformationMap &info);
+				FeID id,
+				const base::M3UParser::TransformationMap &info,
+				DeliverySystem system,
+				uint32_t scanFreq,
+				std::size_t maxSize);
+
+		// =========================================================================
+		//  -- Other member functions (private) ------------------------------------
+		// =========================================================================
+	private:
+
+		using TimePoint = std::chrono::steady_clock::time_point;
+		using Bytes = std::vector<unsigned char>;
+
+		/// A generated table that is repeated
+		struct Table {
+			int pid = 0;
+			std::chrono::milliseconds interval{0};
+			/// The time when this table should be sent again
+			TimePoint next{};
+			/// Continuity counter for the PID of this table
+			unsigned int cc = 0;
+			/// The sections of this table
+			std::vector<Bytes> sections;
+		};
+
+		/// Generate the sections of all tables
+		void buildSections(
+				FeID id,
+				const base::M3UParser::TransformationMap &info,
+				DeliverySystem system,
+				uint32_t scanFreq);
+
+		/// Add the TS packets of the table to 'out' when it is time to send it
+		static void appendWhenDue(Table &table, TimePoint now, TSData &out);
 
 		// =========================================================================
 		//  -- Data members --------------------------------------------------------
 		// =========================================================================
 	private:
 
-		mutable base::Mutex _mutex;
+		base::Mutex _mutex;
 
-		mutable mpegts::SpNIT _nit;
-		mutable mpegts::SpPAT _pat;
-		mutable mpegts::SpPCR _pcr;
-		mutable mpegts::SpPMT _pmt;
-		mutable mpegts::SpSDT _sdt;
+		bool _built;
+		std::size_t _signature;
+		unsigned int _version;
+		Table _pat;
+		Table _sdt;
+		Table _nit;
+		/// TS packets that are generated, but did not fit yet
+		TSData _pending;
 };
 
 }

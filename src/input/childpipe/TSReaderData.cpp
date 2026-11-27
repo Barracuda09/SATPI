@@ -48,20 +48,22 @@ void TSReaderData::doInitialize() {
 	_filePath = "None";
 	_pcrTimer = 0;
 	_genPSI = false;
+	_psiGenerator.reset();
 }
 
 void TSReaderData::doParseStreamString(const FeID id, const TransportParamVector& params) {
-/*
-	const std::string genPSI = params.getParameter("genPSI");
-	if (genPSI == "yes") {
-		initialize();
+	// Generate the PSI tables (PAT, SDT and NIT) that advertise the frequencies of the
+	// M3U file, instead of reading from a child process
+	if (params.getParameter("genPSI") == "yes") {
+		// Only when we are not already generating, else this is only a PID update
+		if (!_genPSI) {
+			initialize();
+			_frequencyChanged = true;
+			_genPSI = true;
+		}
 		parseAndUpdatePidsTable(id, params);
-		_frequencyChanged = true;
-		_genPSI = true;
-		_pcrTimer = 100;
 		return;
 	}
-*/
 	const std::string filePath = params.getURIParameter("exec");
 	// Check did we receive an new path or just the same again
 	if (filePath.empty() || (hasFilePath() && filePath == _filePath)) {

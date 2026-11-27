@@ -4,12 +4,23 @@
 # - 'Advertise as' to exp. 'DVB-S2'
 # - 'Transformation enable' should be checked
 # - and a valid m3u file like this
+#
+# To let a client find all the frequencies of this file by scanning (the NIT), tune to
+# the frequency 10111 with a 'ChildPIPE' frontend. This (virtual) frequency does not
+# need to be in this file. It only sends a PAT, SDT and NIT, the NIT lists every
+# 'satip-freq' of this file as a transponder. When the client tunes to one of those
+# frequencies, the PAT, PMT and SDT of the translated stream are used.
+# Note: the NIT uses fixed values for the symbol rate and modulation (DVB-C: 6900 ksym/s 256-QAM,
+# DVB-S2: 27500 ksym/s QPSK horizontal 19.2E), those are not part of this file.
 
 #EXTINF:-1 satip-freq="200" satip-src="3", Translation to: File uri="/usr/satpi/test.ts"
 rtsp://@#1/?msys=file&uri="%2Fusr%2Fsatpi%2Ftest.ts"
 
 #EXTINF:-1 satip-freq="201" satip-src="3", Translation to: ChildPIPE exec="cat /usr/satpi/test.ts"
 rtsp://@#1/?msys=childpipe&exec="cat%20%2Fusr%2Fsatpi%2Ftest.ts"
+
+#EXTINF:-1 satip-freq="211" satip-src="1", Translation to: ChildPIPE exec="cat /usr/satpi/test.ts"
+http://@#1/?msys=childpipe&exec="cat%20%2Fusr%2Fsatpi%2Ftest.ts"
 
 #EXTINF:-1 satip-freq="202" satip-src="4", Translation to: Streamer - Multicast UDP input 224.0.1.3:15001
 rtsp://@#1/?msys=streamer&uri="udp@224.0.1.3:15001"
@@ -21,7 +32,7 @@ rtsp://@#1/?msys=childpipe&exec="wget%20-qO-%20http:%2F%2F192.168.0.104:8875%2F%
 rtsp://@#1/?msys=childpipe&exec="wget%20-qO-%20http:%2F%2F192.168.0.112:8875%2F%3Ffreq=418%%26sr=6900%%26msys=dvbc%%26mtype=256qam%%26fec=35%%26pids=0,1,16,17,18,2600,2601,2611"
 
 #EXTINF:-1 satip-freq="205", Translation to: ChildPIPE exec="childpipe-hdhomerun-example.sh 192.168.0.115 0 auto:386000000 0,1,16,17,18,3200,3201,3211"
-rtsp://%1/?msys=childpipe&exec="childpipe-hdhomerun-example.sh%20192.168.0.115%200%20auto:386000000%200,1,16,17,18,2000,2001,2011,2100,2101,2111,3200,3201,3211"
+rtsp://@#1/?msys=childpipe&exec="childpipe-hdhomerun-example.sh%20192.168.0.115%200%20auto:386000000%200,1,16,17,18,2000,2001,2011,2100,2101,2111,3200,3201,3211"
 
 #EXTINF:-1 satip-freq="10123", Translation to: File uri="test.ts"
 rtsp://@#1/?msys=file&uri="test.ts"

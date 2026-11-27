@@ -27,6 +27,7 @@
 #include <mpegts/PacketBuffer.h>
 
 #include <chrono>
+#include <cstring>
 #include <thread>
 
 namespace input::childpipe {
@@ -35,6 +36,8 @@ namespace input::childpipe {
 //  -- Static constexpr variables ----------------------------------------------
 // =============================================================================
 static constexpr int WAIT_TIMER = 10;
+// Time to wait (ms) between generating the PSI tables, the shortest interval of a table is 100 ms
+static constexpr int PSI_WAIT_TIMER_MS = 10;
 
 // =============================================================================
 //  -- Constructors and destructor ---------------------------------------------
@@ -101,6 +104,10 @@ void TSReader::addDeliverySystemCount(
 }
 
 bool TSReader::isDataAvailable() {
+	if (_deviceData.generatePSI()) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(PSI_WAIT_TIMER_MS));
+		return true;
+	}
 	const int pcrTimer = _deviceData.getPCRTimer();
 	const std::int64_t pcrDelta = _deviceData.getFilter().getPCRData()->getPCRDelta();
 	if (pcrDelta != 0 && pcrTimer == 0) {
@@ -120,19 +127,24 @@ bool TSReader::isDataAvailable() {
 }
 
 bool TSReader::readTSPackets(mpegts::PacketBuffer& buffer) {
-/*
 	if (_deviceData.generatePSI()) {
+		// Generate the PSI tables (PAT, SDT and NIT) that advertise the frequencies of the
+		// M3U file. The generator only returns the packets that are due, and the ones that fit.
+		const mpegts::Generator::DeliverySystem system = _transform.advertiseAsDVBC() ?
+			mpegts::Generator::DeliverySystem::DVB_C : mpegts::Generator::DeliverySystem::DVB_S2;
 		const mpegts::TSData data = _deviceData.getPSIGenerator().generatePSIFrom(
-			_feID, _transform.getTransformationMap());
-
-		std::memcpy(buffer.getWriteBufferPtr(), data.data(), data.size());
-		buffer.addAmountOfBytesWritten(data.size());
-
-		_deviceData.getFilter().filterData(_feID, buffer, _deviceData.isInternalPidFilteringEnabled());
-
+			_feID,
+			_transform.getTransformationMap(),
+			system,
+			_transform.getGeneratePSIFrequency(),
+			buffer.getAmountOfBytesToWrite());
+		if (!data.empty()) {
+			std::memcpy(buffer.getWriteBufferPtr(), data.data(), data.size());
+			buffer.addAmountOfBytesWritten(data.size());
+			_deviceData.getFilter().filterData(_feID, buffer, _deviceData.isInternalPidFilteringEnabled());
+		}
 		return buffer.full();
 	}
-*/
 	if (!_exec.isOpen()) {
 		return false;
 	}
@@ -197,8 +209,11 @@ bool TSReader::update() {
 		_deviceData.resetDeviceFrequencyChanged();
 		closeActivePIDFilters();
 		_exec.close();
+		// A new session, generate all PSI tables again
+		_deviceData.getPSIGenerator().reset();
 	}
-	if (!_exec.isOpen()) {
+	// There is nothing to open when we generate PSI tables
+	if (!_deviceData.generatePSI() && !_exec.isOpen()) {
 		const std::string execPath = _deviceData.getFilePath();
 		_exec.open(execPath);
 		if (_exec.isOpen()) {
@@ -223,7 +238,7 @@ bool TSReader::teardown() {
 }
 
 std::string TSReader::attributeDescribeString() const {
-	if (_exec.isOpen()) {
+	if (_exec.isOpen() || _deviceData.generatePSI()) {
 		const DeviceData &data = _transform.transformDeviceData(_deviceData);
 		return data.attributeDescribeString(_feID);
 	}

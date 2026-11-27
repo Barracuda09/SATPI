@@ -21,6 +21,7 @@
 #define INPUT_CHILD_PIPE_TSREADER_DATA_H_INCLUDE INPUT_CHILD_PIPE_TSREADER_DATA_H_INCLUDE
 
 #include <input/DeviceData.h>
+#include <mpegts/Generator.h>
 
 #include <string>
 
@@ -79,6 +80,13 @@ class TSReaderData :
 			return _genPSI;
 		}
 
+		/// Get the generator for the PSI tables (PAT, SDT and NIT) that advertise
+		/// the frequencies of the M3U file, see @c generatePSI. This is only used
+		/// by the thread that reads the TS packets.
+		mpegts::Generator &getPSIGenerator() {
+			return _psiGenerator;
+		}
+
 		// =========================================================================
 		// -- Data members ---------------------------------------------------------
 		// =========================================================================
@@ -87,6 +95,7 @@ class TSReaderData :
 		std::string _filePath;
 		int _pcrTimer;
 		bool _genPSI;
+		mpegts::Generator _psiGenerator;
 
 };
 

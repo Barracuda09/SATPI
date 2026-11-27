@@ -94,6 +94,12 @@ class Transformation :
 			return _m3u.getTransformationMap();
 		}
 
+		/// Get the (virtual) frequency in MHz that generates PSI tables (PAT, SDT and
+		/// NIT) that advertise all the frequencies of the M3U file
+		uint32_t getGeneratePSIFrequency() const {
+			return _generatePSIFreq;
+		}
+
 	private:
 
 		/// This function will check if transformation is possible and returns
