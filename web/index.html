@@ -20,6 +20,16 @@
 <div id="menu"></div>
 
 <main class="container-lg">
+	<!-- Only shown when this page is opened through a public address, see the script below -->
+	<div id="exposureWarning" class="alert alert-warning alert-dismissible d-none" role="alert">
+		<span class="fas fa-exclamation-triangle"></span>
+		<strong>Careful:</strong> this page is opened through a public address
+		(<span id="exposureHost"></span>). SatPI has no authentication, so anyone who can reach
+		this address can change its settings and stop it. Do not expose SatPI to the internet,
+		use a VPN or restrict access with a firewall.
+		<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+	</div>
+
 	<div id="connectionLost" class="alert alert-warning d-none" role="alert">
 		<span class="fas fa-exclamation-triangle"></span>
 		<span class="connection-message">No connection to the SatPI server, retrying...</span>
@@ -52,6 +62,11 @@
 			</button>
 		</div>
 	</div>
+
+	<p class="small text-body-secondary mt-3">
+		<span class="fas fa-shield-alt"></span>
+		No authentication: only use SatPI on a trusted network and do not expose it to the internet.
+	</p>
 </main>
 
 <!-- Stop Dialog -->
@@ -156,9 +171,58 @@
 		document.getElementById('connectionLost').classList.toggle('d-none', ok);
 	}
 
+	// Is this a name or address of a private (local) network?
+	function isPrivateHost(host) {
+		const name = host.replace(/^\[|\]$/g, '').toLowerCase();
+		const ipv4 = name.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+		if (ipv4) {
+			const a = Number(ipv4[1]);
+			const b = Number(ipv4[2]);
+			return a === 10 || a === 127 ||
+				(a === 172 && b >= 16 && b <= 31) ||
+				(a === 192 && b === 168) ||
+				(a === 169 && b === 254) ||
+				// shared address space, also used by VPNs like Tailscale
+				(a === 100 && b >= 64 && b <= 127);
+		}
+		if (name.indexOf(':') !== -1) {
+			// IPv6: loopback, link-local and unique local addresses
+			return name === '::1' || name.indexOf('fe80:') === 0 || /^f[cd]/.test(name);
+		}
+		// A name without a dot, or with a local suffix, is a local name
+		return name.indexOf('.') === -1 || /\.(local|lan|home|internal|localdomain)$/.test(name);
+	}
+
+	// Warn when this page is opened through a public address. That is only a hint (it can not
+	// see a port forward to a local address), the warning can be closed and is then remembered.
+	function showExposureWarning() {
+		const key = 'satpi-exposure-warning-closed';
+		try {
+			if (localStorage.getItem(key) === 'yes') {
+				return;
+			}
+		} catch (e) {
+			// Storage not available, show the warning
+		}
+		if (isPrivateHost(location.hostname)) {
+			return;
+		}
+		const warning = document.getElementById('exposureWarning');
+		document.getElementById('exposureHost').textContent = location.hostname;
+		warning.classList.remove('d-none');
+		warning.addEventListener('closed.bs.alert', function () {
+			try {
+				localStorage.setItem(key, 'yes');
+			} catch (e) {
+				// Not remembered
+			}
+		});
+	}
+
 	// make menu
 	document.getElementById('menu').innerHTML = buildmenu();
 	setMenuItemActive('index');
+	showExposureWarning();
 
 	// Refresh the info each 2 seconds
 	SatPI.poll('SatPI.xml', onData, onStatus, 2000);

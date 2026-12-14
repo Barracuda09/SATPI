@@ -28,6 +28,13 @@ RTSP and SSDP have no authentication, so do not expose these ports to the intern
 (no port forwarding). Restrict them with a firewall to hosts that you trust.
 See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
 
+To limit the risk:
+- do not forward ports from the internet to the box, and use a firewall
+- on a box with more than one network connection, bind SatPI to the local network
+  with `--iface-name <interface>` (for example `eth0`)
+- in daemon mode, run it as a normal user with `--user <name>` instead of root. A normal
+  user can not use port 554, so also set a higher port with `--rtsp-port`.
+
 -------
 - The Description xml can be found like:
 	- http://ip.of.your.box:8875/desc.xml
