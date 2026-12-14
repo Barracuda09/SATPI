@@ -28,9 +28,38 @@
 #include <socket/SocketClient.h>
 #include <StringConverter.h>
 
+#include <climits>
+#include <cstdlib>
 #include <iostream>
 #include <fstream>
 #include <sstream>
+
+namespace {
+
+/// Get the real path of the requested file (relative to the root) when that file exists
+/// and is inside the root, else an empty string. '..' and symbolic links are resolved,
+/// so a request can never read a file outside of the root (the web path).
+std::string resolveInside(const std::string &root, const std::string &file) {
+	// A NUL would cut off the path in the system calls
+	if (file.find('\0') != std::string::npos) {
+		return std::string();
+	}
+	char rootReal[PATH_MAX];
+	char fileReal[PATH_MAX];
+	if (::realpath(root.c_str(), rootReal) == nullptr ||
+			::realpath((root + "/" + file).c_str(), fileReal) == nullptr) {
+		return std::string();
+	}
+	const std::string rootPath(rootReal);
+	const std::string filePath(fileReal);
+	// The file must be below the root: same start and then a '/' (so /web2 is not inside /web)
+	const bool inside = filePath.size() > rootPath.size() &&
+		filePath.compare(0, rootPath.size(), rootPath) == 0 &&
+		(rootPath.back() == '/' || filePath[rootPath.size()] == '/');
+	return inside ? filePath : std::string();
+}
+
+}
 
 HttpServer::HttpServer(
 	base::XMLSupport &xml,
@@ -134,7 +163,6 @@ bool HttpServer::methodGet(SocketClient &client, bool headOnly) {
 				file.erase(found + 4, 1);
 			}
 
-			const std::string filePath = _properties.getWebPath() + "/" + file;
 			if (file == "SatPI.xml") {
 				_xml.addToXML(docType);
 				docTypeSize = docType.size();
@@ -149,7 +177,8 @@ bool HttpServer::methodGet(SocketClient &client, bool headOnly) {
 			} else if (file == "RESTART") {
 				restartRequest = true;
 				getHtmlBodyWithContent(htmlBody, HTML_RESET_CONTENT, "", CONTENT_TYPE_HTML, 0, 0);
-			} else if ((docTypeSize = readFile(filePath.data(), docType))) {
+			} else if (const std::string filePath = resolveInside(_properties.getWebPath(), file);
+					!filePath.empty() && (docTypeSize = readFile(filePath.data(), docType))) {
 				if (file.find(".xml") != std::string::npos) {
 					// check if the request is the SAT>IP description xml then fill in the server version, UUID,
 					// XSatipM3U, presentationURL and tuner string
