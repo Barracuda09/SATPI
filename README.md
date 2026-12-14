@@ -22,12 +22,18 @@ Currently supporting:
   - FILE input, reading from an TS File
   - STREAMER input, reading from an multicast/unicast input
   - CHILDPIPE input, reading from an PIPE input for example wget and [childpipe-hdhomerun-example.sh](https://github.com/Barracuda09/SATPI/blob/master/scripts/childpipe-hdhomerun-example.sh) in combination with [mapping.m3u](https://github.com/Barracuda09/SATPI/blob/master/mapping.m3u)
+
+**Security note:** SatPI is meant for a trusted home network. The web interface (HTTP),
+RTSP and SSDP have no authentication, so do not expose these ports to the internet
+(no port forwarding). Restrict them with a firewall to hosts that you trust.
+See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
+
 -------
 - The Description xml can be found like:
 	- http://ip.of.your.box:8875/desc.xml
 
 - The settings are in SatPI.xml and the Web interface uses this to build the content of the pages:
-	- http://ip.of.your.box:8875/satPI.xml
+	- http://ip.of.your.box:8875/SatPI.xml
 
 - The SatPI wiki can be found here:
 	- https://github.com/Barracuda09/SATPI/wiki
