@@ -115,19 +115,24 @@ Build
 
 - To build SatPI just run these commands:
 
-    `git clone https://github.com/Barracuda09/satpi.git`<br/>
-    `cd satpi/`<br/>
-    `git branch -f devtmp 9c4b71d` -> _will make a branch devtmp of commit 9c4b71d_<br/>
-    `git checkout devtmp` -> _this will checkout devtmp_<br/>
-    <br/>
-    `git branch -a` -> see all available branches<br/>
-    `git branch` -> see on which branch you are working/building<br/>
-    `git checkout V1.6.2` -> to checkout (switch to) branch 'V1.6.2'<br/>
+    `git clone https://github.com/Barracuda09/SATPI.git`<br/>
+    `cd SATPI/`<br/>
     `make`<br/>
+
+  This builds the newest changes (master). To build a release instead, before `make`:
+
+    `git tag` -> see the releases<br/>
+    `git checkout <release>` -> checkout (switch to) a release, for example V2.1.2<br/>
+    `git branch` -> see on which branch you are working/building<br/>
+
+- **Do not build or use a version older than 1.6.2.228** (V2.0.0 or newer), those have a
+  security vulnerability: a path traversal in the web server, see
+  [GHSA-fm9p-39p2-gf3c](https://github.com/Barracuda09/SATPI/security/advisories/GHSA-fm9p-39p2-gf3c).
+  The version is shown on the Home page of the Web interface.
 
 - See some new commits/changes you need, rebuild with:
 
-    `cd satpi`<br/>
+    `cd SATPI`<br/>
     `git pull`<br/>
     `make`<br/>
 
