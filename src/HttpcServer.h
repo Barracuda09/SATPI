@@ -119,6 +119,9 @@ class HttpcServer :
 		///
 		const std::string &getProtocolVersionString() const;
 
+		/// The text for the 'Server:' header of a reply
+		const std::string &getServerString() const;
+
 		// =======================================================================
 		// Data members
 		// =======================================================================

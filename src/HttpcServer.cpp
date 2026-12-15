@@ -37,7 +37,7 @@ extern const char* const satpi_version;
 
 const char* HttpcServer::HTML_BODY_WITH_CONTENT =
 	"@#1 @#2\r\n" \
-	"Server: SatPI WebServer v0.1\r\n" \
+	"Server: @#8\r\n" \
 	"Location: @#3\r\n" \
 	"CSeq: @#4\r\n" \
 	"cache-control: no-cache\r\n" \
@@ -48,7 +48,7 @@ const char* HttpcServer::HTML_BODY_WITH_CONTENT =
 
 const char* HttpcServer::HTML_BODY_NO_CONTENT =
 	"@#1 @#2\r\n" \
-	"Server: SatPI WebServer v0.1\r\n" \
+	"Server: @#6\r\n" \
 	"Location: @#3\r\n" \
 	"CSeq: @#4\r\n" \
 	"cache-control: no-cache\r\n" \
@@ -103,13 +103,13 @@ void HttpcServer::getHtmlBodyWithContent(std::string &htmlBody,
 
 	htmlBody = StringConverter::stringFormat(HTML_BODY_WITH_CONTENT,
 		getProtocolVersionString(), html, location, cseq, contentType,
-		docTypeSize, satipRtspPort);
+		docTypeSize, satipRtspPort, getServerString());
 }
 
 void HttpcServer::getHtmlBodyNoContent(std::string &htmlBody, const std::string &html,
 		const std::string &location, const std::string &contentType, std::size_t cseq) const {
 	htmlBody = StringConverter::stringFormat(HTML_BODY_NO_CONTENT, getProtocolVersionString(), html,
-		location, cseq, contentType);
+		location, cseq, contentType, getServerString());
 }
 
 bool HttpcServer::process(SocketClient &client) {
@@ -232,6 +232,14 @@ void HttpcServer::processStreamingRequest(SocketClient &client) {
 	if (!client.sendData(httpcReply.data(), httpcReply.size(), MSG_NOSIGNAL)) {
 		SI_LOG_ERROR("Send Streaming reply failed");
 	}
+}
+
+const std::string &HttpcServer::getServerString() const {
+	// The HTTP server does not tell a version. RTSP keeps the string as it was, because
+	// a RTSP client could use it.
+	static const std::string HTTP_SERVER = "SatPI";
+	static const std::string RTSP_SERVER = "SatPI WebServer v0.1";
+	return (getProtocolString() == "RTSP") ? RTSP_SERVER : HTTP_SERVER;
 }
 
 const std::string &HttpcServer::getProtocolVersionString() const {
