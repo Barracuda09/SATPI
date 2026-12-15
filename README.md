@@ -173,6 +173,55 @@ For normal use just run:
 
     ./satpi   (!!Note you should have the appropriate privilege to open tcp/udp port 554!!)
 
+Running as a normal user (example)
+----------------------------------
+By default SatPI runs as root. It is safer to run it as a normal user. This is an example for
+a Vu+ (Enigma2, BusyBox) box, replace `satpi-user` and the paths with yours. It works in
+daemon mode only (`--user` is ignored with `--no-daemon`).
+
+1. Create the user and put it in the group of the DVB devices. The group is shown by
+   `ls -l /dev/dvb/adapter0/` (usually `video`). BusyBox `addgroup` can not add a user to a
+   group (older versions), but `sed` can add the name to the group line in `/etc/group`.
+   When the group has no members yet (the line ends with a `:`), this does it:
+
+       adduser satpi-user
+       sed -i 's/^video:x:\([0-9]*\):$/video:x:\1:satpi-user/' /etc/group
+       grep video /etc/group      (for example: video:x:44:satpi-user, the number can be different)
+       id satpi-user              (must show the video group)
+
+   When the group already has members, add `,satpi-user` to the end of the line.
+
+2. SatPI writes its settings (SatPI.xml) in the app data path. Use a directory that the user
+   owns on the internal flash of the box. A USB stick with FAT (vfat) can not be used for
+   this: it has no owners (`chown` fails) and is only writable for root. Do not use `/var` or
+   `/tmp` either, on many images those are lost at a reboot.
+
+       mkdir -p /home/satpi-user/satpi-data
+       cp /path/to/satpi/*.xml /home/satpi-user/satpi-data/     (your existing settings)
+       chown -R satpi-user:satpi-user /home/satpi-user/satpi-data
+
+   The program, `libdvbcsa.so.1` and the web directory only need to be readable.
+
+3. Start it with a RTSP port above 1023 (a normal user can not use 554) and the interface
+   to bind to:
+
+       ./satpi --user satpi-user --iface-name eth0 --rtsp-port 8554 \
+               --http-path /path/to/satpi/web --app-data-path /home/satpi-user/satpi-data
+
+   Tvheadend gets the RTSP port from the `X-SATIP-RTSP-Port` header that SatPI sends with
+   `desc.xml`. Not every SAT>IP client reads that header, some always use port 554 and will
+   not find SatPI on another port. Other RTSP clients have to use
+   `rtsp://ip.of.your.box:8554/`.
+
+4. Check it:
+
+       ps -o user,group,pid,cmd -C satpi
+       grep -E 'Uid|Gid|Groups' /proc/$(pidof satpi)/status     (uid and gid of the user, the video group in Groups)
+       netstat -ltnp | grep satpi                               (listens on the IP of eth0 only)
+
+If a tuner does not open, check the rights of the devices in `/dev/dvb` and the log (Log page of
+the Web interface).
+
 Credit
 -----
 - Patches taken from fork maintained by [Logic Encoder](https://github.com/logicencoder/satpi)
