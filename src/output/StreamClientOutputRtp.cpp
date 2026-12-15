@@ -19,11 +19,43 @@
 */
 #include <output/StreamClientOutputRtp.h>
 
+#include <cctype>
 #include <cerrno>
+
+#include <arpa/inet.h>
 
 extern const char* const satpi_version;
 
 namespace output {
+
+namespace {
+
+/// The highest TTL that a client may ask for a multicast stream (SAT>IP uses 5)
+constexpr int MAX_MULTICAST_TTL = 15;
+
+/// Is this an IPv4 multicast address (224.0.0.0 - 239.255.255.255)?
+bool isMulticastAddress(const std::string &address) {
+	in_addr addr;
+	if (::inet_pton(AF_INET, address.c_str(), &addr) != 1) {
+		return false;
+	}
+	return (ntohl(addr.s_addr) & 0xF0000000u) == 0xE0000000u;
+}
+
+/// Convert a port of the 'Transport' header, the default is used when it is not a usable port
+int toPort(const std::string &text, const int defaultPort) {
+	if (text.empty() || !std::isdigit(static_cast<unsigned char>(text[0]))) {
+		return defaultPort;
+	}
+	try {
+		const int value = std::stoi(text);
+		return (value > 0 && value <= 65535) ? value : defaultPort;
+	} catch (...) {
+		return defaultPort;
+	}
+}
+
+}
 
 // =============================================================================
 // -- StreamClient -------------------------------------------------------------
@@ -99,10 +131,20 @@ bool StreamClientOutputRtp::doProcessStreamingRequest(const SocketClient& client
 	int ttl = 0;
 	if (_multicast) {
 		ttl = headers.getIntFieldParameter("Transport", "ttl");
+		if (ttl > MAX_MULTICAST_TTL) {
+			ttl = MAX_MULTICAST_TTL;
+		}
 		ports = headers.getStringFieldParameter("Transport", "port");
 		const std::string dest = headers.getStringFieldParameter("Transport", "destination");
 		if (!dest.empty()) {
-			_ipAddressOfStream = dest;
+			// A multicast stream may only go to a multicast address. Without this check a client
+			// could let SatPI send the stream to any other address (and port).
+			if (isMulticastAddress(dest)) {
+				_ipAddressOfStream = dest;
+			} else {
+				SI_LOG_ERROR("Frontend: @#1, Destination @#2 of the multicast stream is not a multicast address, ignoring it",
+					_feID, dest);
+			}
 		}
 		_sessionTimeoutCheck = StreamClient::SessionTimeoutCheck::TEARDOWN;
 	} else {
@@ -113,8 +155,8 @@ bool StreamClientOutputRtp::doProcessStreamingRequest(const SocketClient& client
 
 	const StringVector port = StringConverter::split(ports, "-");
 	if (port.size() == 2) {
-		const int rtp  = std::isdigit(port[0][0]) ? std::stoi(port[0]) : 15000;
-		const int rtcp = std::isdigit(port[1][0]) ? std::stoi(port[1]) : 15001;
+		const int rtp  = toPort(port[0], 15000);
+		const int rtcp = toPort(port[1], 15001);
 		_rtp.setupSocketStructure(_ipAddressOfStream, rtp, ttl);
 		_rtcp.setupSocketStructure(_ipAddressOfStream, rtcp, ttl);
 	}

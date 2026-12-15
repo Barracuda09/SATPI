@@ -82,7 +82,11 @@ bool StreamClient::processStreamingRequest(const SocketClient &client) {
 	// Save clients seq number
 	const std::string cseq = headers.getFieldParameter("CSeq");
 	if (!cseq.empty()) {
-		_commandSeq = std::stoi(cseq);
+		try {
+			_commandSeq = std::stoi(cseq);
+		} catch (...) {
+			// Not a usable number, keep the previous one
+		}
 	}
 
 	// Save clients User-Agent
