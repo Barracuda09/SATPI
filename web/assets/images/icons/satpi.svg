@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Icon of SatPI: a satellite dish with signal waves. This is the source of the icons
+     sm.png / lr.png / sm.jpg / lr.jpg (48x48 and 120x120 pixels) that desc.xml refers to. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120">
+	<!-- Background -->
+	<rect x="0" y="0" width="120" height="120" rx="22" ry="22" fill="#0b2a4a"/>
+
+	<!-- The drawing is a little smaller and lower, so there is room for the waves above the dish -->
+	<g transform="translate(0 12) scale(0.9)">
+		<!-- Stand of the dish -->
+		<path d="M50 64 V88 M38 88 H62" fill="none" stroke="#dce9f7" stroke-width="4" stroke-linecap="round"/>
+
+		<!-- The dish, turned towards the upper right -->
+		<g transform="rotate(35 50 50)">
+			<!-- Bowl -->
+			<path d="M20 50 Q50 84 80 50 Z" fill="#dce9f7"/>
+			<!-- Inside of the bowl -->
+			<ellipse cx="50" cy="50" rx="30" ry="7" fill="#8fb8e6"/>
+			<!-- Arm with the LNB (at 71.8, 18.9 after the turn) -->
+			<path d="M50 50 V14" fill="none" stroke="#dce9f7" stroke-width="3" stroke-linecap="round"/>
+			<circle cx="50" cy="12" r="4.5" fill="#ffb703"/>
+		</g>
+
+		<!-- Signal waves, with the LNB (71.8, 18.9) as the center. The first wave is 12 from the
+		     center, the LNB has a radius of 4.5 and the line 4, so there is a gap of 5.5 -->
+		<g fill="none" stroke="#ffb703" stroke-width="4" stroke-linecap="round">
+			<path d="M75.90 7.62 A12 12 0 0 1 83.75 17.85"/>
+			<path d="M77.96 1.99 A18 18 0 0 1 89.73 17.33" opacity="0.8"/>
+			<path d="M80.01 -3.65 A24 24 0 0 1 95.71 16.81" opacity="0.6"/>
+		</g>
+	</g>
+
+	<!-- Name -->
+	<text x="60" y="113" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="bold"
+		text-anchor="middle" fill="#ffffff">SatPI</text>
+</svg>
