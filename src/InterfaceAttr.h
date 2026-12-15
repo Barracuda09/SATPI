@@ -54,6 +54,11 @@ class InterfaceAttr {
 		/// Get the UUID of this device
 		std::string getUUID() const;
 
+		/// Was the requested interface (or the first one that is UP when no name is given) found?
+		bool isFound() const {
+			return _found;
+		}
+
 	protected:
 
 		/// Find the MAC and IP address of the first adapters that is UP, or requested ifaceName (i.e. eth0)
@@ -70,6 +75,7 @@ class InterfaceAttr {
 		std::string _macAddrDecorated; /// mac address of the used interface
 		std::string _macAddr;          /// mac address of the used interface
 		std::string _ifaceName;        /// used interface name i.e. eth0
+		bool _found;                   /// is the requested interface found
 };
 
 #endif // INTERFACEATTR_H_INCLUDE

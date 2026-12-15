@@ -19,6 +19,7 @@
 */
 
 #include <Satpi.h>
+#include <InterfaceAttr.h>
 #include <StringConverter.h>
 #include <Utils.h>
 #include <base/ChildPIPEReader.h>
@@ -33,6 +34,7 @@
 #include <string.h>
 
 #include <unistd.h>
+#include <grp.h>
 #include <pwd.h>
 #include <signal.h>
 #include <sys/stat.h>
@@ -107,8 +109,30 @@ namespace {
 			printf("try running as user: %s\r\n", user);
 			struct passwd *pw = getpwnam(user);
 			if (pw) {
+				// When we are root, also take over the groups of 'user' (like 'video' for the DVB
+				// devices) and leave the groups of root. This has to be done before 'setuid', after
+				// that we are not allowed to anymore.
+				const bool privileged = (geteuid() == 0);
+				if (privileged) {
+					if (initgroups(pw->pw_name, pw->pw_gid) != 0) {
+						printf("unable to set the groups of user %s (%s)\r\n", user, strerror(errno));
+						CLOSE_FD(lfp);
+						exit(EXIT_FAILURE);
+					}
+					if (setgid(pw->pw_gid) != 0) {
+						printf("unable to set gid: %d (%s)\r\n", pw->pw_gid, strerror(errno));
+						CLOSE_FD(lfp);
+						exit(EXIT_FAILURE);
+					}
+				}
 				if (setuid(pw->pw_uid) != 0) {
 					printf("unable to set uid: %d (%s)\r\n", pw->pw_uid, strerror(errno));
+					CLOSE_FD(lfp);
+					exit(EXIT_FAILURE);
+				}
+				// Make sure we can not become root again
+				if (privileged && pw->pw_uid != 0 && setuid(0) == 0) {
+					printf("still able to become root, stopping\r\n");
 					CLOSE_FD(lfp);
 					exit(EXIT_FAILURE);
 				}
@@ -352,6 +376,17 @@ int main(int argc, char *argv[]) {
 
 	// Open logging
 	Log::openAppLog("SatPI", daemon);
+
+	// A requested network interface must exist. When it is not found the servers would
+	// listen on all interfaces (0.0.0.0) without telling, so stop here.
+	if (!params.ifaceName.empty()) {
+		const InterfaceAttr iface(params.ifaceName);
+		if (!iface.isFound()) {
+			printf("Unable to find the network interface '%s' (see the names with: ip addr)\r\n",
+				params.ifaceName.data());
+			return EXIT_FAILURE;
+		}
+	}
 
 	// Daemonize
 	if (daemon) {

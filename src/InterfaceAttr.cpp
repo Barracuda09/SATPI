@@ -44,8 +44,9 @@
 			_ipAddr("0.0.0.0"),
 			_bindIPAddress("0.0.0.0"),
 			_macAddrDecorated("00:00:00:00:00:00"),
-			_macAddr("000000000000") {
-		getAdapterProperties(bindInterfaceName);
+			_macAddr("000000000000"),
+			_found(false) {
+		_found = getAdapterProperties(bindInterfaceName);
 	}
 
 	// =========================================================================
@@ -94,8 +95,9 @@
 					continue;
 				}
 				CLOSE_FD(fd);
-				// Check did we find the requested or we should get the first usable that is UP
-				if ((ifr.ifr_flags & IFF_UP) == IFF_UP && (ifaceName == ifr.ifr_name || ifaceName.empty())) {
+				// Check did we find the requested or we should get the first usable that is UP. The flags
+				// are from the interface list, 'ifr' has the hardware type here (same union as the flags).
+				if ((ifa->ifa_flags & IFF_UP) != 0 && (ifaceName == ifr.ifr_name || ifaceName.empty())) {
 					const unsigned char* mac = reinterpret_cast<unsigned char *>(ifr.ifr_hwaddr.sa_data);
 					_macAddrDecorated = StringConverter::stringFormat("@#1:@#2:@#3:@#4:@#5:@#6",
 						HEXPL(mac[0], 2), HEXPL(mac[1], 2), HEXPL(mac[2], 2),

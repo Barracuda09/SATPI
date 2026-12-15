@@ -31,9 +31,12 @@ See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
 To limit the risk:
 - do not forward ports from the internet to the box, and use a firewall
 - on a box with more than one network connection, bind SatPI to the local network
-  with `--iface-name <interface>` (for example `eth0`)
-- in daemon mode, run it as a normal user with `--user <name>` instead of root. A normal
-  user can not use port 554, so also set a higher port with `--rtsp-port`.
+  with `--iface-name <interface>` (for example `eth0`). The name must be exact (see the
+  names with `ip addr`), SatPI does not start when the interface is not found.
+- in daemon mode, run it as a normal user with `--user <name>` instead of root. SatPI takes
+  over the groups of that user, so for the DVB devices the user has to be in the group of
+  `/dev/dvb` (often `video`). A normal user can not use port 554, so also set a higher port
+  with `--rtsp-port`.
 
 Stopping and restarting SatPI (the buttons on the Home page) is a `POST` with the header
 `X-Requested-With: SatPI`, so a web page of another site can not do it. From a script:
