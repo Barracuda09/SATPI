@@ -202,7 +202,7 @@ void HttpcServer::processStreamingRequest(SocketClient &client) {
 					stream->teardown(streamClient);
 				}
 			} else if (method == "PLAY") {
-				httpcReply = streamClient->getPlayMethodReply(stream->getStreamID(), _properties.getIpAddress());
+				httpcReply = streamClient->getPlayMethodReply(stream->getStreamID(), getRtspAddress());
 
 				if (!stream->update(streamClient)) {
 					// something wrong here... send 408 error
@@ -232,6 +232,15 @@ void HttpcServer::processStreamingRequest(SocketClient &client) {
 	if (!client.sendData(httpcReply.data(), httpcReply.size(), MSG_NOSIGNAL)) {
 		SI_LOG_ERROR("Send Streaming reply failed");
 	}
+}
+
+std::string HttpcServer::getRtspAddress() const {
+	static constexpr unsigned int DEFAULT_RTSP_PORT = 554;
+	const unsigned int port = _properties.getRtspPort();
+	if (port == DEFAULT_RTSP_PORT) {
+		return _properties.getIpAddress();
+	}
+	return StringConverter::stringFormat("@#1:@#2", _properties.getIpAddress(), std::to_string(port));
 }
 
 const std::string &HttpcServer::getServerString() const {

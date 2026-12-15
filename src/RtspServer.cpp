@@ -97,10 +97,10 @@ void RtspServer::methodDescribe(
 	// Are there any streams setup already
 	if (streamsSetup != 0) {
 		htmlBody = StringConverter::stringFormat(RTSP_DESCRIBE, "RTSP/1.0 200 OK\r\n", satpi_version,
-			cseq, _properties.getIpAddress(), desc.size(), sessionIDHeaderField, desc);
+			cseq, getRtspAddress(), desc.size(), sessionIDHeaderField, desc);
 	} else {
 		htmlBody = StringConverter::stringFormat(RTSP_DESCRIBE, "RTSP/1.0 404 Not Found\r\n", satpi_version,
-			cseq, _properties.getIpAddress(), 0, sessionIDHeaderField, "");
+			cseq, getRtspAddress(), 0, sessionIDHeaderField, "");
 	}
 }
 

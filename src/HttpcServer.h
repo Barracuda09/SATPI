@@ -91,6 +91,10 @@ class HttpcServer :
 		void getHtmlBodyNoContent(std::string &htmlBody, const std::string &html,
 			const std::string &location, const std::string &contentType, std::size_t cseq) const;
 
+		/// Get the address of the RTSP server to use in an RTSP URL: the IP address, with the
+		/// port when that is not the standard RTSP port (554)
+		std::string getRtspAddress() const;
+
 		/// HTTP Method for getting the required files or stream
 		virtual bool methodGet(SocketClient &UNUSED(client), bool UNUSED(headOnly)) {
 			return false;
