@@ -24,6 +24,7 @@
 #include <StringConverter.h>
 
 #include <chrono>
+#include <cctype>
 #include <thread>
 
 #include <unistd.h>
@@ -32,6 +33,14 @@
 
 	namespace {
 		const int HTTPC_TIMEOUT = 4;
+
+		/// A message (headers and content) that is bigger is not accepted. The biggest that we
+		/// expect is the XML with the settings.
+		constexpr std::size_t HTTPC_MAX_MESSAGE_SIZE = 1024 * 1024;
+
+		/// The whole message has to be received within this time. Without this a client that
+		/// sends a byte now and then keeps this (only) thread busy for ever.
+		constexpr std::chrono::seconds HTTPC_MAX_RECEIVE_TIME(15);
 	}
 
 	// =========================================================================
@@ -62,9 +71,16 @@
 
 		client.clearMessage();
 
+		const auto deadline = std::chrono::steady_clock::now() + HTTPC_MAX_RECEIVE_TIME;
+
 		// read until we have '\r\n\r\n' (end of HTTP/RTSP message) then check
 		// if the header field 'Content-Length' is present
 		do {
+			// Too slow or too big, this is not a request that we want to handle. Returning -1
+			// makes that the connection is closed.
+			if (std::chrono::steady_clock::now() > deadline || read_len > HTTPC_MAX_MESSAGE_SIZE) {
+				return -1;
+			}
 			char buf[1024];
 			const ssize_t size = ::recvfrom(client.getFD(), buf, sizeof(buf)-1, recv_flags, (struct sockaddr *)si_other, addrlen);
 			if (size > 0) {
@@ -81,7 +97,21 @@
 
 					// check do we need to read more?
 					const std::string parameter = client.getHeaders().getFieldParameter("Content-Length");
-					const std::size_t contentLength = parameter.empty() ? 0 : std::stoi(parameter);
+					std::size_t contentLength = 0;
+					if (!parameter.empty()) {
+						// A value that is not a (usable) number is not accepted
+						if (!std::isdigit(static_cast<unsigned char>(parameter[0]))) {
+							return -1;
+						}
+						try {
+							contentLength = std::stoul(parameter);
+						} catch (...) {
+							return -1;
+						}
+						if (contentLength > HTTPC_MAX_MESSAGE_SIZE) {
+							return -1;
+						}
+					}
 					if (contentLength > 0) {
 						// now check did we read it all
 						actualSize = headerSize + contentLength + 4; // 4 = "\r\n\r\n"
