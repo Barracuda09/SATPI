@@ -25,7 +25,9 @@
 #include <Log.h>
 #include <Utils.h>
 
+#include <cctype>
 #include <chrono>
+#include <climits>
 #include <thread>
 
 #include <poll.h>
@@ -38,6 +40,31 @@ namespace upnp::ssdp {
 
 #define UTIME_DEL 200000
 #define SSDP_PORT 1900
+
+namespace {
+
+/// The maximum number of other SAT>IP servers that we remember
+constexpr std::size_t MAX_KNOWN_SERVERS = 64;
+
+/// Convert the DEVICEID from a message to a number
+/// @retval false it is not a (usable) number, the message should be ignored
+bool toDeviceID(const std::string &text, unsigned int &value) {
+	if (text.empty() || !std::isdigit(static_cast<unsigned char>(text[0]))) {
+		return false;
+	}
+	try {
+		const unsigned long number = std::stoul(text);
+		if (number > UINT_MAX) {
+			return false;
+		}
+		value = static_cast<unsigned int>(number);
+	} catch (...) {
+		return false;
+	}
+	return true;
+}
+
+}
 
 
 // =============================================================================
@@ -126,7 +153,14 @@ void Server::threadEntry() {
 			socklen_t addrlen = sizeof(si_other);
 			const ssize_t size = recvfromHttpcMessage(udpMultiListen, MSG_DONTWAIT, &si_other, &addrlen);
 			if (size > 0) {
-				checkReply(udpMultiListen, udpMultiSend, si_other);
+				// Every device on the network can send us a message, a message that we can not
+				// handle may never stop this thread (and so SatPI), so ignore it
+				try {
+					checkReply(udpMultiListen, udpMultiSend, si_other);
+				} catch (...) {
+					SI_LOG_ERROR("SSDP: Error while processing a message from @#1, ignoring it",
+						inet_ntoa(si_other.sin_addr));
+				}
 			}
 		}
 
@@ -171,7 +205,9 @@ void Server::checkReply(
 	// @TODO we should probably listen to only one message
 	// check do we hear our echo, same UUID
 	const std::string usn = headers.getFieldParameter("USN");
-	if (!usn.empty() && usn.substr(5, _properties.getUUID().size()) == _properties.getUUID()) {
+	const std::string uuid(_properties.getUUID());
+	// 'uuid:' are the first 5 characters of the USN
+	if (usn.size() >= 5 + uuid.size() && usn.compare(5, uuid.size(), uuid) == 0) {
 		return;
 	}
 
@@ -184,22 +220,27 @@ void Server::checkReply(
 			if (!deviceID.empty() && usn.find("SatIPServer:1") != std::string::npos) {
 				// check server found with clashing DEVICEID? we should defend it!!
 				// get device id of other
-				StringVector server = StringConverter::split(headers.getFieldParameter("SERVER"), " ");
-				const unsigned int otherDeviceID = std::stoi(deviceID);
-				checkDefendDeviceID(otherDeviceID, ipAddress, (server.size() >= 2) ? server[2] : "Unkown");
+				unsigned int otherDeviceID = 0;
+				if (toDeviceID(deviceID, otherDeviceID)) {
+					StringVector server = StringConverter::split(headers.getFieldParameter("SERVER"), " ");
+					checkDefendDeviceID(otherDeviceID, ipAddress, (server.size() > 2) ? server[2] : "Unkown");
+				}
 			}
 		} else if (method == "M-SEARCH") {
 			if (!deviceID.empty()) {
-				// someone contacted us, so this should mean we have the same DEVICEID
-				sendGiveUpDeviceID(udpMultiSend, si_other, ipAddress);
+				// someone contacted us because of a clashing DEVICEID, but only when it is ours
+				unsigned int otherDeviceID = 0;
+				if (toDeviceID(deviceID, otherDeviceID) && otherDeviceID == _deviceID) {
+					sendGiveUpDeviceID(udpMultiSend, si_other, ipAddress);
+				}
 			} else if (!st.empty()) {
 				StringVector userAgent = StringConverter::split(headers.getFieldParameter("USER-AGENT"), " ");
 				if (st == "urn:ses-com:device:SatIPServer:1") {
 					sendSATIPClientDiscoverResponse(
-						udpMultiSend, si_other, ipAddress, (userAgent.size() >= 2) ? userAgent[2] : "Unkown");
+						udpMultiSend, si_other, ipAddress, (userAgent.size() > 2) ? userAgent[2] : "Unkown");
 				} else if (st == "upnp:rootdevice") {
 					sendRootDeviceDiscoverResponse(
-						udpMultiSend, si_other, ipAddress, (userAgent.size() >= 2) ? userAgent[2] : "Unkown");
+						udpMultiSend, si_other, ipAddress, (userAgent.size() > 2) ? userAgent[2] : "Unkown");
 				}
 			}
 		}
@@ -232,7 +273,7 @@ void Server::checkDefendDeviceID(
 		if (!udpSend.sendDataTo(msg.data(), msg.size(), 0)) {
 			SI_LOG_ERROR("SSDP M_SEARCH data send failed");
 		}
-	} else if (_servers.find(otherDeviceID) == _servers.end()) {
+	} else if (_servers.find(otherDeviceID) == _servers.end() && _servers.size() < MAX_KNOWN_SERVERS) {
 		SI_LOG_INFO("Found SAT>IP Server @#1 [@#2]: with DEVICEID @#3", ip_addr, server, otherDeviceID);
 		_servers[otherDeviceID] = StringConverter::stringFormat("@#1 [@#2]", ip_addr, server);
 	}
