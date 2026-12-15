@@ -38,6 +38,8 @@ void PAT::clear() noexcept {
 // =============================================================================
 
 void PAT::doAddToXML(std::string &xml) const {
+	// The transport stream ID is 0 as long as there is no PAT received (also when it is empty)
+	ADD_XML_ELEMENT(xml, "transportStreamID", _tid);
 	for (const auto& [pid, _] : _pmtPidTable) {
 		ADD_XML_ELEMENT(xml, "pmt", pid);
 	}

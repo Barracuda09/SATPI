@@ -82,6 +82,13 @@
 			body + '</div>';
 	}
 
+	// A card for a table that is received, but is empty
+	function emptyCard(title, info, message) {
+		return card(title, info,
+			'<div class="card-body py-2 text-body-secondary"><span class="fas fa-info-circle"></span> ' +
+			message + '</div>');
+	}
+
 	function table(headers, rows) {
 		let head = '';
 		headers.forEach(function (header) {
@@ -117,27 +124,75 @@
 		return esc(raw);
 	}
 
+	// The transport stream entries of the NIT
+	function nitEntries(nit) {
+		return Array.from(nit.children).filter(function (child) {
+			return child.tagName.indexOf('transportStreamID_') === 0;
+		});
+	}
+
+	// Which tables are received? A table that is not received has no IDs in the XML (they are 0).
+	// A table that is received can still be empty (no services, no transport streams).
+	function receivedTables(filter) {
+		const pat = filter.getElementsByTagName('pat')[0];
+		const pmtlist = filter.getElementsByTagName('pmtlist')[0];
+		const sdt = filter.getElementsByTagName('sdt')[0];
+		const nit = filter.getElementsByTagName('nit')[0];
+
+		const sdtReceived = !!sdt && (Number(textOf(sdt, 'transportStreamID')) !== 0 ||
+			Number(textOf(sdt, 'networkID')) !== 0 || children(sdt, 'service').length > 0);
+		const nitReceived = !!nit && (Number(textOf(nit, 'networkID')) !== 0 || nitEntries(nit).length > 0);
+		const pmtPids = pat ? pat.getElementsByTagName('pmt').length : 0;
+		const pmtCount = pmtlist ? children(pmtlist, 'pmt').length : 0;
+		// Newer servers have the transport stream ID in the PAT. For older ones, the PAT
+		// is received when something else of this transport stream is received.
+		const patTsID = pat ? textOf(pat, 'transportStreamID') : '';
+		const patReceived = (patTsID !== '') ? (Number(patTsID) !== 0) :
+			(pmtPids > 0 || pmtCount > 0 || sdtReceived || nitReceived);
+		return {
+			pat: patReceived,
+			patTsID: patTsID,
+			pmtPids: pmtPids,
+			sdt: sdtReceived,
+			nit: nitReceived
+		};
+	}
+
 	// PAT: the PIDs of the PMTs
-	function patCard(filter) {
+	function patCard(filter, state) {
+		if (!state.pat) {
+			return '';
+		}
 		const pat = filter.getElementsByTagName('pat')[0];
 		const pmts = pat ? Array.from(pat.getElementsByTagName('pmt')) : [];
+		const info = state.patTsID !== '' ? 'Transport Stream ID <strong>' + esc(state.patTsID) + '</strong>' : '';
 		if (pmts.length === 0) {
-			return '';
+			return emptyCard('PAT <small class="fw-normal text-body-secondary">Program Association Table, no PMT PIDs</small>',
+				info, 'The PAT is received, but it lists no programs with a PMT.');
 		}
 		let badges = '';
 		pmts.forEach(function (pmt) {
 			badges += '<span class="badge text-bg-secondary me-1 mb-1">' + esc(pmt.textContent) + '</span>';
 		});
 		return card('PAT <small class="fw-normal text-body-secondary">Program Association Table, ' +
-			pmts.length + ' PMT PIDs</small>', '', '<div class="card-body py-2">' + badges + '</div>');
+			pmts.length + ' PMT PIDs</small>', info, '<div class="card-body py-2">' + badges + '</div>');
 	}
 
 	// PMT: the services with their streams and CA information (names are from the SDT)
-	function pmtCard(filter, names) {
+	function pmtCard(filter, names, state) {
+		if (!state.pat) {
+			// Without a PAT there is nothing to expect
+			return '';
+		}
 		const pmtlist = filter.getElementsByTagName('pmtlist')[0];
 		const pmts = pmtlist ? children(pmtlist, 'pmt') : [];
 		if (pmts.length === 0) {
-			return '';
+			const message = (state.pmtPids === 0) ?
+				'There are no PMTs, because the PAT lists no programs with a PMT.' :
+				'No PMT is received (yet). The PAT lists ' + state.pmtPids + ' PMT PIDs; a PMT is usually only ' +
+				'received when its PID is requested (pids=).';
+			return emptyCard('PMT <small class="fw-normal text-body-secondary">Program Map Table, no services</small>',
+				'', message);
 		}
 		const services = pmts.map(function (pmt) {
 			return { pmt: pmt, serviceID: textOf(pmt, 'serviceID') };
@@ -172,17 +227,23 @@
 	}
 
 	// SDT: all the services of this transport stream
-	function sdtCard(filter) {
+	function sdtCard(filter, state) {
+		if (!state.sdt) {
+			return '';
+		}
 		const sdt = filter.getElementsByTagName('sdt')[0];
-		const services = sdt ? children(sdt, 'service').map(function (service) {
+		const services = children(sdt, 'service').map(function (service) {
 			return {
 				serviceID: textOf(service, 'serviceID'),
 				networkName: textOf(service, 'networkName'),
 				channelName: textOf(service, 'channelName')
 			};
-		}) : [];
+		});
+		const info = 'Transport Stream ID <strong>' + esc(textOf(sdt, 'transportStreamID')) +
+			'</strong> &middot; Network ID <strong>' + esc(textOf(sdt, 'networkID')) + '</strong>';
 		if (services.length === 0) {
-			return '';
+			return emptyCard('SDT <small class="fw-normal text-body-secondary">Service Description Table, no services</small>',
+				info, 'The SDT is received, but it lists no services.');
 		}
 		services.sort(byNumber('serviceID'));
 		let rows = '';
@@ -190,36 +251,34 @@
 			rows += '<tr><td>' + esc(service.serviceID) + '</td><td>' + esc(service.networkName) +
 				'</td><td>' + esc(service.channelName) + '</td></tr>';
 		});
-		const info = 'Transport Stream ID <strong>' + esc(textOf(sdt, 'transportStreamID')) +
-			'</strong> &middot; Network ID <strong>' + esc(textOf(sdt, 'networkID')) + '</strong>';
 		return card('SDT <small class="fw-normal text-body-secondary">Service Description Table, ' +
 			services.length + ' services</small>', info, table(['Service ID', 'Network', 'Channel'], rows));
 	}
 
 	// NIT: the other transport streams of this network
-	function nitCard(filter) {
-		const nit = filter.getElementsByTagName('nit')[0];
-		if (!nit) {
+	function nitCard(filter, state) {
+		if (!state.nit) {
 			return '';
 		}
+		const nit = filter.getElementsByTagName('nit')[0];
 		const sdt = filter.getElementsByTagName('sdt')[0];
 		const currentTS = sdt ? textOf(sdt, 'transportStreamID') : '';
-		const entries = [];
-		Array.from(nit.children).forEach(function (child) {
-			if (child.tagName.indexOf('transportStreamID_') === 0) {
-				entries.push({
-					id: child.tagName.substring(18),
-					msys: textOf(child, 'msys'),
-					freq: textOf(child, 'freq'),
-					srate: textOf(child, 'srate'),
-					mtype: textOf(child, 'mtype'),
-					fec: textOf(child, 'fec'),
-					fecOut: textOf(child, 'fecOut')
-				});
-			}
+		const entries = nitEntries(nit).map(function (child) {
+			return {
+				id: child.tagName.substring(18),
+				msys: textOf(child, 'msys'),
+				freq: textOf(child, 'freq'),
+				srate: textOf(child, 'srate'),
+				mtype: textOf(child, 'mtype'),
+				fec: textOf(child, 'fec'),
+				fecOut: textOf(child, 'fecOut')
+			};
 		});
+		const info = 'Network ID <strong>' + esc(textOf(nit, 'networkID')) + '</strong> &middot; Network name <strong>' +
+			esc(textOf(nit, 'networkName')) + '</strong>';
 		if (entries.length === 0) {
-			return '';
+			return emptyCard('NIT <small class="fw-normal text-body-secondary">Network Information Table, no transport streams</small>',
+				info, 'The NIT is received, but it lists no transport streams (or only with a delivery system that is not shown here).');
 		}
 		entries.sort(byNumber('freq'));
 		let rows = '';
@@ -232,8 +291,6 @@
 				'</td><td>' + esc(entry.mtype) + '</td><td>' + esc(entry.fec) + '</td><td>' + esc(entry.fecOut) +
 				'</td></tr>';
 		});
-		const info = 'Network ID <strong>' + esc(textOf(nit, 'networkID')) + '</strong> &middot; Network name <strong>' +
-			esc(textOf(nit, 'networkName')) + '</strong>';
 		return card('NIT <small class="fw-normal text-body-secondary">Network Information Table, ' +
 			entries.length + ' transport streams</small>', info,
 			table(['Transport Stream ID', 'System', 'Frequency', 'Symbol rate', 'Modulation', 'FEC', 'FEC outer'], rows));
@@ -245,6 +302,7 @@
 		if (!filter) {
 			return '<div class="text-body-secondary">This frontend is not available</div>';
 		}
+		const state = receivedTables(filter);
 		// Names of the services (from the SDT), used in the PMT table
 		const names = {};
 		const sdt = filter.getElementsByTagName('sdt')[0];
@@ -254,7 +312,8 @@
 			});
 		}
 
-		const cards = patCard(filter) + pmtCard(filter, names) + sdtCard(filter) + nitCard(filter);
+		const cards = patCard(filter, state) + pmtCard(filter, names, state) +
+			sdtCard(filter, state) + nitCard(filter, state);
 		let page = '';
 		if (textOf(stream, 'attached') === 'yes') {
 			page += '<h2 class="h5 mb-3">' + esc(textOf(filter, 'channelname')) +
@@ -262,7 +321,7 @@
 				esc(textOf(stream, 'tunefreq')) + ' kHz</small></h2>';
 		}
 		if (cards === '') {
-			page += '<div class="alert alert-info" role="status">No table data (PAT, PMT, SDT, NIT) available. ' +
+			page += '<div class="alert alert-info" role="status">No table data (PAT, PMT, SDT, NIT) is received. ' +
 				'The tables are only available while the frontend is active.</div>';
 		}
 		return page + cards;
