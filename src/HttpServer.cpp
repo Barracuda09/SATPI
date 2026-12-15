@@ -28,6 +28,8 @@
 #include <socket/SocketClient.h>
 #include <StringConverter.h>
 
+#include <algorithm>
+#include <cctype>
 #include <climits>
 #include <cstdlib>
 #include <iostream>
@@ -57,6 +59,19 @@ std::string resolveInside(const std::string &root, const std::string &file) {
 		filePath.compare(0, rootPath.size(), rootPath) == 0 &&
 		(rootPath.back() == '/' || filePath[rootPath.size()] == '/');
 	return inside ? filePath : std::string();
+}
+
+/// Does the request have the header 'X-Requested-With: SatPI'? A page of another site can not
+/// add a header like this to a request without our permission (the browser first asks the
+/// server with an OPTIONS request, which SatPI does not allow), so this stops a request that
+/// is made by a page of another site (CSRF).
+bool hasRequestedWithHeader(const SocketClient &client) {
+	const std::string msg = client.getRawMessage();
+	// Only look at the headers (not at the content) and ignore the case
+	std::string headers = msg.substr(0, msg.find("\r\n\r\n"));
+	std::transform(headers.begin(), headers.end(), headers.begin(),
+		[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+	return headers.find("\r\nx-requested-with: satpi") != std::string::npos;
 }
 
 }
@@ -107,21 +122,46 @@ std::size_t HttpServer::readFile(const char *filePath, std::string &data) const 
 }
 
 bool HttpServer::methodPost(SocketClient &client) {
-	const std::string content = client.getContentFrom();
-	if (!content.empty()) {
-		const std::string file = client.getRequestedFile();
-		if (file == "/SatPI.xml") {
+	const std::string file = client.getRequestedFile();
+	std::string htmlBody;
+	bool exitRequest = false;
+	bool restartRequest = false;
+	if (file == "/STOP" || file == "/RESTART") {
+		// Stop and restart need a POST with the header 'X-Requested-With: SatPI', this
+		// is what the Web-GUI sends. A page of another site can not send it.
+		if (hasRequestedWithHeader(client)) {
+			if (file == "/STOP") {
+				exitRequest = true;
+				getHtmlBodyWithContent(htmlBody, HTML_NO_RESPONSE, "", CONTENT_TYPE_HTML, 0, 0);
+			} else {
+				restartRequest = true;
+				getHtmlBodyWithContent(htmlBody, HTML_RESET_CONTENT, "", CONTENT_TYPE_HTML, 0, 0);
+			}
+		} else {
+			SI_LOG_ERROR("Client: @#1 requested @#2 without the header 'X-Requested-With: SatPI', refused",
+				client.getIPAddressOfSocket(), file);
+			getHtmlBodyWithContent(htmlBody, HTML_FORBIDDEN, "", CONTENT_TYPE_HTML, 0, 0);
+		}
+	} else {
+		const std::string content = client.getContentFrom();
+		if (!content.empty() && file == "/SatPI.xml") {
 			_xml.fromXML(content);
 		}
+		// setup reply
+		getHtmlBodyWithContent(htmlBody, HTML_NO_RESPONSE, "", CONTENT_TYPE_HTML, 0, 0);
 	}
-	// setup reply
-	std::string htmlBody;
-	getHtmlBodyWithContent(htmlBody, HTML_NO_RESPONSE, "", CONTENT_TYPE_HTML, 0, 0);
 
 	// send 'htmlBody' to client
 	if (!client.sendData(htmlBody.data(), htmlBody.size(), 0)) {
 		SI_LOG_ERROR("Send htmlBody failed");
 		return false;
+	}
+	// check did we have stop request
+	if (exitRequest) {
+		_properties.setExitApplication();
+	}
+	if (restartRequest) {
+		_properties.setRestartApplication();
 	}
 	return true;
 }
@@ -130,8 +170,6 @@ bool HttpServer::methodGet(SocketClient &client, bool headOnly) {
 	std::string htmlBody;
 	std::string docType;
 	int docTypeSize = 0;
-	bool exitRequest = false;
-	bool restartRequest = false;
 
 	// Parse what to get
 	if (client.isRootFile()) {
@@ -171,12 +209,6 @@ bool HttpServer::methodGet(SocketClient &client, bool headOnly) {
 				docType = Log::makeJSON();
 				docTypeSize = docType.size();
 				getHtmlBodyWithContent(htmlBody, HTML_OK, file, CONTENT_TYPE_JSON, docTypeSize, 0);
-			} else if (file == "STOP") {
-				exitRequest = true;
-				getHtmlBodyWithContent(htmlBody, HTML_NO_RESPONSE, "", CONTENT_TYPE_HTML, 0, 0);
-			} else if (file == "RESTART") {
-				restartRequest = true;
-				getHtmlBodyWithContent(htmlBody, HTML_RESET_CONTENT, "", CONTENT_TYPE_HTML, 0, 0);
 			} else if (const std::string filePath = resolveInside(_properties.getWebPath(), file);
 					!filePath.empty() && (docTypeSize = readFile(filePath.data(), docType))) {
 				if (file.find(".xml") != std::string::npos) {
@@ -241,7 +273,8 @@ bool HttpServer::methodGet(SocketClient &client, bool headOnly) {
 			} else {
 				file = _properties.getWebPath() + "/" + "404.html";
 				docTypeSize = readFile(file.data(), docType);
-				getHtmlBodyWithContent(htmlBody, HTML_NOT_FOUND, file, CONTENT_TYPE_HTML, docTypeSize, 0);
+				// No location, that would tell where the web path is
+				getHtmlBodyWithContent(htmlBody, HTML_NOT_FOUND, "", CONTENT_TYPE_HTML, docTypeSize, 0);
 			}
 		}
 	}
@@ -258,13 +291,6 @@ bool HttpServer::methodGet(SocketClient &client, bool headOnly) {
 				SI_LOG_ERROR("Send docType failed");
 				return false;
 			}
-		}
-		// check did we have stop request
-		if (exitRequest) {
-			_properties.setExitApplication();
-		}
-		if (restartRequest) {
-			_properties.setRestartApplication();
 		}
 		return true;
 	}

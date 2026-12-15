@@ -81,7 +81,7 @@
 				Are you sure?
 			</div>
 			<div class="modal-footer">
-				<a href="STOP" class="btn btn-danger" role="button">Yes</a>
+				<button type="button" class="btn btn-danger" data-command="STOP">Yes</button>
 				<button type="button" class="btn btn-success" data-bs-dismiss="modal">No</button>
 			</div>
 		</div>
@@ -100,7 +100,7 @@
 				Are you sure?
 			</div>
 			<div class="modal-footer">
-				<a href="RESTART" class="btn btn-danger" role="button">Yes</a>
+				<button type="button" class="btn btn-danger" data-command="RESTART">Yes</button>
 				<button type="button" class="btn btn-success" data-bs-dismiss="modal">No</button>
 			</div>
 		</div>
@@ -109,6 +109,25 @@
 
 <script>
 	'use strict';
+
+	// Stop or restart SatPI. This is a POST with a header that a page of another site can not
+	// send, so such a page can not stop SatPI. The server may be gone before it answers.
+	async function sendCommand(command, dialog) {
+		const modal = bootstrap.Modal.getInstance(dialog);
+		if (modal) {
+			modal.hide();
+		}
+		try {
+			await fetch(command, { method: 'POST', headers: { 'X-Requested-With': 'SatPI' } });
+		} catch (e) {
+			// Ignore, the connection warning is shown when the server does not answer anymore
+		}
+	}
+	document.querySelectorAll('[data-command]').forEach(function (button) {
+		button.addEventListener('click', function () {
+			sendCommand(button.dataset.command, button.closest('.modal'));
+		});
+	});
 
 	// Set the text of one cell, only when it is changed
 	function setInfo(name, text) {

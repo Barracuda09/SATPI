@@ -35,6 +35,12 @@ To limit the risk:
 - in daemon mode, run it as a normal user with `--user <name>` instead of root. A normal
   user can not use port 554, so also set a higher port with `--rtsp-port`.
 
+Stopping and restarting SatPI (the buttons on the Home page) is a `POST` with the header
+`X-Requested-With: SatPI`, so a web page of another site can not do it. From a script:
+
+	curl -X POST -H 'X-Requested-With: SatPI' http://ip.of.your.box:8875/STOP
+	curl -X POST -H 'X-Requested-With: SatPI' http://ip.of.your.box:8875/RESTART
+
 -------
 - The Description xml can be found like:
 	- http://ip.of.your.box:8875/desc.xml
