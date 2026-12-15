@@ -209,7 +209,7 @@ ifneq ($(wildcard .git),)
   # Parse
   VER = $(shell echo $(VER1) | sed "s/^V//" | sed "s/-\([0-9]*\)-\(g[0-9a-f]*\)/.\1~\2/")
 else
-  VER = "2.1.2~unknown"
+  VER = "2.1.3~unknown"
 endif
 
 # Do we build for ENIGMA, then add it to version string
