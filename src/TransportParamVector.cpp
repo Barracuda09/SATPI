@@ -22,6 +22,9 @@
 #include <Log.h>
 #include <StringConverter.h>
 
+#include <cctype>
+#include <exception>
+
 // =============================================================================
 // -- Other member functions ---------------------------------------------------
 // =============================================================================
@@ -57,18 +60,28 @@ void TransportParamVector::replaceParameter(
 
 double TransportParamVector::getDoubleParameter(const std::string_view parameter) const {
 	const std::string val = getParameter(parameter);
-	if (val.empty()) {
+	if (val.empty() || !std::isdigit(static_cast<unsigned char>(val[0]))) {
 		return -1.0;
 	}
-	return std::isdigit(val[0]) ? std::stof(val) : -1.0;
+	// A value that is too big or not usable is not an error for the whole request, ignore it
+	try {
+		return std::stof(val);
+	} catch (const std::exception &) {
+		return -1.0;
+	}
 }
 
 int TransportParamVector::getIntParameter(std::string_view parameter) const {
 	const std::string val = getParameter(parameter);
-	if (val.empty()) {
-		return -1.0;
+	if (val.empty() || !std::isdigit(static_cast<unsigned char>(val[0]))) {
+		return -1;
 	}
-	return std::isdigit(val[0]) ? std::stoi(val) : -1;
+	// A value that is too big or not usable is not an error for the whole request, ignore it
+	try {
+		return std::stoi(val);
+	} catch (const std::exception &) {
+		return -1;
+	}
 }
 
 input::InputSystem TransportParamVector::getMSYSParameter() const {

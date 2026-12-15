@@ -25,6 +25,7 @@
 #include <TransportParamVector.h>
 #include <socket/SocketAttr.h>
 
+#include <cctype>
 #include <string>
 
 ///
@@ -114,7 +115,15 @@ class SocketClient :
 		std::string getContentFrom() const {
 			HeaderVector headers = getHeaders();
 			const std::string p = headers.getFieldParameter("Content-Length");
-			const std::size_t contentLength = (!p.empty() && std::isdigit(p[0])) ? std::stoi(p) : 0;
+			std::size_t contentLength = 0;
+			if (!p.empty() && std::isdigit(static_cast<unsigned char>(p[0]))) {
+				try {
+					contentLength = std::stoul(p);
+				} catch (...) {
+					// Not a usable number (like too big), so there is no content
+					contentLength = 0;
+				}
+			}
 			if (contentLength > 0) {
 				const std::string::size_type headerSize = _msg.find("\r\n\r\n", 0);
 				if (headerSize != std::string::npos) {

@@ -98,7 +98,18 @@ int TcpSocket::poll(int timeout) {
 				// receive httpc messages
 				const auto dataSize = recvHttpcMessage(_client[i-1], MSG_DONTWAIT);
 				if (dataSize > 0) {
-					process(_client[i - 1]);
+					try {
+						process(_client[i - 1]);
+					} catch (...) {
+						// A request that can not be handled must not stop the whole server,
+						// so only close this client
+						SI_LOG_ERROR("@#1 Client @#2:@#3 Error while processing the request, closing the connection",
+							_client[i - 1].getProtocolString(),
+							_client[i - 1].getIPAddressOfSocket(),
+							_client[i - 1].getSocketPort());
+						_client[i - 1].closeFD();
+						_pfd[i].fd = -1;
+					}
 					continue;
 				}
 				// Try to find the client that requested to close
