@@ -83,6 +83,15 @@ else ifeq "$(BUILD)" "simu"
   CFLAGS     += -O0 -g3 -DDEBUG -DDEBUG_LOG -DSIMU -fstack-protector-all
   CFLAGS_OPT += -O3 -s  -DNDEBUG -DDEBUG_LOG
   LDFLAGS    += -rdynamic
+else ifeq "$(BUILD)" "asan"
+  # "Sanitizer" build - AddressSanitizer and UndefinedBehaviorSanitizer, with debugging symbols.
+  # Finds memory errors (reading or writing outside of an array, use after free) and undefined
+  # behavior (like a signed overflow) while SatPI runs. It is slow and needs more memory, so use
+  # it on a PC for tests, not as the production build (see 'make help').
+  SANITIZE   = -fsanitize=address,undefined -fno-omit-frame-pointer
+  CFLAGS     += -O1 -g3 -DDEBUG -DDEBUG_LOG $(SANITIZE)
+  CFLAGS_OPT += -O1 -g3 -DDEBUG -DDEBUG_LOG $(SANITIZE)
+  LDFLAGS    += -rdynamic $(SANITIZE)
 else ifeq "$(BUILD)" "static"
   CFLAGS     += -O2 -s -DNDEBUG
   CFLAGS_OPT += -O3 -s -DNDEBUG
@@ -241,6 +250,12 @@ OBJECTS = $(SOURCES:%.cpp=$(OBJ_DIR)/%.o)
 # Resulting Executable name
 EXECUTABLE = satpi
 
+# The sanitizer build has its own directory and name, so it does not replace a normal build
+ifeq "$(BUILD)" "asan"
+  OBJ_DIR = obj-asan
+  EXECUTABLE = satpi-asan
+endif
+
 # First rule is also the default rule
 # generate the Executable from all the objects
 # $@ represents the targetname
@@ -280,6 +295,10 @@ speed:
 simu:
 	$(MAKE) "BUILD=simu"
 
+# Create a version with sanitizers to find memory errors (use it on a PC, not on the box)
+asan:
+	$(MAKE) "BUILD=asan"
+
 # Create a 'test suite' Compile
 testsuite:
 	$(MAKE) clean
@@ -306,6 +325,8 @@ help:
 	@echo " - Make production version with DVBAPI  :  make LIBDVBCSA=yes"
 	@echo " - Make production version with DVBAPI  :  make speed LIBDVBCSA=yes"
 	@echo " - Make production version with LTO     :  make LIBDVBCSA=yes LTO=yes"
+	@echo " - Make version with sanitizers         :  make asan  (a PC, creates satpi-asan)"
+	@echo "   run it with                          :  ASAN_OPTIONS=allow_user_segv_handler=0 ./satpi-asan ..."
 	@echo " - Make PlantUML graph                  :  make plantuml"
 	@echo " - Make Doxygen docmumentation          :  make docu"
 	@echo " - Make Uncrustify Code Beautifier      :  make uncrustify"
@@ -337,7 +358,7 @@ checkcpp:
 
 clean:
 	@echo Clearing project...
-	@rm -rf testcode.c testcode ./obj $(EXECUTABLE) src/Version.cpp /web/*.*~
+	@rm -rf testcode.c testcode ./obj ./obj-asan $(EXECUTABLE) satpi satpi-asan src/Version.cpp /web/*.*~
 	@rm -rf src/*.*~ src/*~
 	@echo ...Done
 

@@ -1,0 +1,648 @@
+#!/usr/bin/env python3
+#
+# test-malformed.py
+#
+# Sends malformed requests and messages to a running SatPI (HTTP, RTSP, SSDP and the settings)
+# and checks after every test that SatPI still answers. Use it with a normal build, and above
+# all with the sanitizer build ('make asan'): that one stops with a report as soon as it reads
+# or writes outside of an array.
+#
+# Start SatPI in one terminal, for example (on a PC, there is no need for a tuner):
+#
+#   mkdir -p /tmp/satpi-data
+#   ASAN_OPTIONS=allow_user_segv_handler=0 ./satpi-asan --http-path ./web \
+#       --app-data-path /tmp/satpi-data --no-daemon --rtsp-port 8554
+#
+# and run this script in another:
+#
+#   python3 scripts/test-malformed.py --host 127.0.0.1 --http-port 8875 --rtsp-port 8554
+#
+# Options: --slow (also test a client that is too slow, takes 25 seconds), --iface IP (the
+# address of the network card to send the SSDP messages and the TS data from), --no-ssdp,
+# --no-settings, and --ts (also send malformed TS data: PAT, PMT, SDT, NIT, CAT and EIT tables,
+# to the multicast group that a streamer session reads; --ts-count N datagrams, --seed N to
+# repeat a run. The data that caused a stop is saved in ts-fuzz-<seed>.hex).
+#
+# Notes:
+# - The tests use the virtual 'streamer' input (no tuner), some also a dvbc/dvbt/dvbs2 request.
+#   On a box with tuners such a request occupies a tuner for a moment.
+# - One RTSP test starts a multicast stream, that stays until a TEARDOWN: restart SatPI
+#   after the run (curl -X POST -H 'X-Requested-With: SatPI' http://IP:8875/RESTART).
+# - The test of the settings posts the settings back with every number input set to a
+#   wrong value, and restores the settings at the end.
+# - Never use this on a SatPI that you do not own.
+
+import argparse
+import random
+import socket
+import struct
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+import xml.etree.ElementTree as ET
+
+STREAMER = 'msys=streamer&uri=%22udp@239.1.1.1:5004%22'
+
+
+def status(response):
+	"""The status code of a HTTP or RTSP response (0 when there is none)"""
+	parts = response.split(b' ', 2)
+	return int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 0
+
+
+def number_inputs(root):
+	"""All number inputs of the settings: a list of (path, 'value' element, minimum, maximum)"""
+	found = []
+
+	def to_int(parent, tag):
+		for child in parent:
+			if child.tag == tag:
+				try:
+					return int(child.text)
+				except (TypeError, ValueError):
+					return None
+		return None
+
+	def walk(element, path):
+		path = path + '/' + element.tag
+		kind = [child for child in element if child.tag == 'inputtype']
+		value = [child for child in element if child.tag == 'value']
+		if kind and kind[0].text == 'number' and value:
+			found.append((path, value[0], to_int(element, 'minvalue'), to_int(element, 'maxvalue')))
+		for child in element:
+			walk(child, path)
+
+	walk(root, '')
+	return found
+
+
+def numbers(xml):
+	return {path: element.text for path, element, _, _ in number_inputs(ET.fromstring(xml))}
+
+
+def mutated(xml, make_value):
+	"""The settings, with in every number input the value that make_value(minimum, maximum)
+	gives (None: leave the value as it is)"""
+	root = ET.fromstring(xml)
+	for _, element, minimum, maximum in number_inputs(root):
+		value = make_value(minimum, maximum)
+		if value is not None:
+			element.text = value
+	return ET.tostring(root, encoding='unicode', short_empty_elements=False)
+
+
+class Satpi:
+	def __init__(self, host, http_port, rtsp_port, iface):
+		self.host = host
+		self.http_port = http_port
+		self.rtsp_port = rtsp_port
+		self.iface = iface
+		self.error = ''
+
+	def url(self, path):
+		return 'http://%s:%d%s' % (self.host, self.http_port, path)
+
+	def fetch_settings(self):
+		with urllib.request.urlopen(self.url('/SatPI.xml'), timeout=10) as response:
+			return response.read().decode()
+
+	def alive(self):
+		try:
+			with urllib.request.urlopen(self.url('/SatPI.xml'), timeout=5) as response:
+				return response.status == 200
+		except Exception as exception:
+			# Keep the reason, so it can be shown
+			self.error = repr(exception)
+			return False
+
+	def tcp(self, port, data, wait=1.0):
+		"""Send the bytes, return what comes back. It stops when the server closes the connection
+		or after 'wait' seconds in total, also when the server keeps on sending (a stream)."""
+		received = []
+		size = 0
+		deadline = time.time() + wait
+		try:
+			with socket.create_connection((self.host, port), timeout=5) as sock:
+				sock.sendall(data)
+				while size < 1000000:
+					remaining = deadline - time.time()
+					if remaining <= 0:
+						break
+					sock.settimeout(remaining)
+					chunk = sock.recv(65536)
+					if not chunk:
+						break
+					received.append(chunk)
+					size += len(chunk)
+		except (socket.timeout, ConnectionError):
+			pass
+		return b''.join(received)
+
+	def get(self, path, extra=''):
+		request = 'GET %s HTTP/1.1\r\nHost: x\r\n%s\r\n' % (path, extra)
+		return self.tcp(self.http_port, request.encode('latin-1'))
+
+	def rtsp(self, method, uri, headers):
+		lines = ['%s %s RTSP/1.0' % (method, uri)] + headers
+		return self.tcp(self.rtsp_port, ('\r\n'.join(lines) + '\r\n\r\n').encode('latin-1'))
+
+	def post(self, path, body, header=True):
+		"""POST like the Web-GUI does, returns the status code"""
+		headers = {'Content-Type': 'text/xml'}
+		if header:
+			headers['X-Requested-With'] = 'SatPI'
+		request = urllib.request.Request(self.url(path), data=body.encode(), method='POST',
+			headers=headers)
+		try:
+			with urllib.request.urlopen(request, timeout=10) as response:
+				return response.status
+		except urllib.error.HTTPError as error:
+			return error.code
+		except Exception:
+			return 0
+
+	def ssdp(self, message):
+		sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+		sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)
+		if self.iface:
+			sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(self.iface))
+		sock.sendto(message if isinstance(message, bytes) else message.encode(),
+			('239.255.255.250', 1900))
+		sock.close()
+
+
+# --- Malformed TS data: PAT, PMT, SDT, NIT, CAT and EIT tables, over the streamer input
+
+TS_GROUP = ('239.1.1.1', 5004)
+
+
+def rnd_bytes(rng, count):
+	return bytes(rng.getrandbits(8) for _ in range(count))
+
+
+def crc32_mpeg(data):
+	crc = 0xFFFFFFFF
+	for byte in data:
+		crc ^= byte << 24
+		for _ in range(8):
+			if crc & 0x80000000:
+				crc = ((crc << 1) ^ 0x04C11DB7) & 0xFFFFFFFF
+			else:
+				crc = (crc << 1) & 0xFFFFFFFF
+	return crc
+
+
+def make_section(table_id, id_ext, payload, flags=0xB0, number=0, last=0, version=1):
+	"""A (long) section with the CRC32 at the end"""
+	body = struct.pack('>HBBB', id_ext & 0xFFFF, 0xC1 | ((version & 0x1F) << 1), number, last) + payload
+	length = len(body) + 4
+	data = bytes([table_id, (flags | ((length >> 8) & 0x0F)) & 0xFF, length & 0xFF]) + body
+	return data + struct.pack('>I', crc32_mpeg(data))
+
+
+def make_packets(pid, data, counters, pointer=0):
+	"""Put a section in TS packets (with the pointer field, and a continuity counter per PID)"""
+	payload = bytes([pointer]) + b'\xff' * pointer + data
+	packets = []
+	for offset in range(0, len(payload), 184):
+		chunk = payload[offset:offset + 184]
+		cc = counters.get(pid, 0)
+		counters[pid] = (cc + 1) & 0x0F
+		start = 0x40 if offset == 0 else 0x00
+		header = bytes([0x47, start | ((pid >> 8) & 0x1F), pid & 0xFF, 0x10 | cc])
+		packets.append(header + chunk + b'\xff' * (184 - len(chunk)))
+	return packets
+
+
+def descriptor(tag, body):
+	return bytes([tag, len(body) & 0xFF]) + body
+
+
+def random_descriptors(rng, tags, maximum):
+	return b''.join(descriptor(rng.choice(tags), rnd_bytes(rng, rng.randint(0, 12)))
+		for _ in range(rng.randint(0, maximum)))
+
+
+def good_pat(rng):
+	payload = b''.join(struct.pack('>HH', rng.choice((0, 1, 2, rng.randrange(65536))),
+		0xE000 | rng.choice((0x10, 0x100, rng.randrange(0x2000)))) for _ in range(rng.randint(0, 30)))
+	return 0x0000, make_section(0x00, rng.randrange(65536), payload)
+
+
+def good_pmt(rng):
+	program_info = random_descriptors(rng, (0x09, 0x05, 0x0A, 0x6A), 4)
+	payload = struct.pack('>HH', 0xE000 | rng.randrange(0x2000), 0xF000 | len(program_info)) + program_info
+	for _ in range(rng.randint(0, 10)):
+		es_info = random_descriptors(rng, (0x09, 0x0A, 0x6A, 0x59, 0x56), 3)
+		payload += struct.pack('>BHH', rng.choice((0x01, 0x03, 0x06, 0x0F, 0x1B, 0x24)),
+			0xE000 | rng.randrange(0x2000), 0xF000 | len(es_info)) + es_info
+	pid = rng.choice((0x100, 0x101, rng.randrange(0x20, 0x2000)))
+	return pid, make_section(0x02, rng.choice((1, 2, rng.randrange(65536))), payload)
+
+
+def good_sdt(rng):
+	payload = struct.pack('>HB', rng.randrange(65536), 0xFF)
+	for _ in range(rng.randint(0, 8)):
+		provider = rnd_bytes(rng, rng.randint(0, 20))
+		name = rnd_bytes(rng, rng.randint(0, 20))
+		service = descriptor(0x48, bytes([rng.choice((1, 2, 0x16, 0x19)), len(provider)]) + provider
+			+ bytes([len(name)]) + name)
+		payload += struct.pack('>HBH', rng.randrange(65536), 0xFC | rng.randint(0, 3),
+			(rng.randint(0, 7) << 13) | (rng.randint(0, 1) << 12) | len(service)) + service
+	return 0x11, make_section(rng.choice((0x42, 0x46)), rng.randrange(65536), payload, flags=0xF0)
+
+
+def good_nit(rng):
+	network = descriptor(0x40, rnd_bytes(rng, rng.randint(0, 20)))
+	payload = struct.pack('>H', 0xF000 | len(network)) + network
+	loop = b''
+	for _ in range(rng.randint(0, 10)):
+		body = descriptor(rng.choice((0x43, 0x44, 0x5A, 0x41, 0x40)),
+			rnd_bytes(rng, rng.choice((0, 11, 11, rng.randint(0, 30)))))
+		loop += struct.pack('>HHH', rng.randrange(65536), rng.randrange(65536), 0xF000 | len(body)) + body
+	payload += struct.pack('>H', 0xF000 | len(loop)) + loop
+	return 0x10, make_section(rng.choice((0x40, 0x41)), rng.randrange(65536), payload, flags=0xF0)
+
+
+def good_cat(rng):
+	payload = b''.join(descriptor(0x09, struct.pack('>HH', rng.randrange(65536),
+		0xE000 | rng.randrange(0x2000)) + rnd_bytes(rng, rng.randint(0, 6))) for _ in range(rng.randint(0, 5)))
+	return 0x0001, make_section(0x01, 0xFFFF, payload)
+
+
+def good_eit(rng):
+	payload = struct.pack('>HHBB', rng.randrange(65536), rng.randrange(65536), 0, 0x4E) \
+		+ rnd_bytes(rng, rng.randint(0, 100))
+	return 0x12, make_section(rng.choice((0x4E, 0x4F, 0x50)), rng.randrange(65536), payload, flags=0xF0)
+
+
+GENERATORS = (good_pat, good_pmt, good_sdt, good_nit, good_cat, good_eit)
+
+
+def mutate(rng, data):
+	"""Damage a section: bits, extreme bytes, cut off, longer, a wrong section length or random bytes"""
+	data = bytearray(data)
+	kind = rng.randint(0, 5)
+	if kind == 0:
+		for _ in range(rng.randint(1, 8)):
+			data[rng.randrange(len(data))] ^= 1 << rng.randrange(8)
+	elif kind == 1:
+		for _ in range(rng.randint(1, 6)):
+			data[rng.randrange(len(data))] = rng.choice((0x00, 0x01, 0x7F, 0x80, 0xFF, 0xF0, 0x0F))
+	elif kind == 2:
+		data = data[:rng.randrange(1, len(data))]
+	elif kind == 3:
+		data += rnd_bytes(rng, rng.randint(1, 300))
+	elif kind == 4:
+		length = rng.choice((0, 1, 3, 4, 5, 0x03FF, 0x0400, 0x0FFF))
+		data[1] = (data[1] & 0xF0) | (length >> 8)
+		data[2] = length & 0xFF
+	else:
+		start = rng.randrange(len(data))
+		count = rng.randint(1, 20)
+		data[start:start + count] = rnd_bytes(rng, count)
+	# Most of the time with a right CRC32, else a parser that checks it first would reject it
+	if rng.random() < 0.7 and len(data) > 4:
+		data = data[:-4] + struct.pack('>I', crc32_mpeg(bytes(data[:-4])))
+	return bytes(data)
+
+
+def ts_iteration(rng, counters):
+	"""The TS packets of one table (or some packets of random bytes)"""
+	if rng.random() < 0.1:
+		return [bytes([rng.choice((0x47, 0x47, 0x00, 0xFF))]) + rnd_bytes(rng, 187)
+			for _ in range(rng.randint(1, 7))]
+	pid, data = rng.choice(GENERATORS)(rng)
+	if rng.random() < 0.8:
+		data = mutate(rng, data)
+	packets = make_packets(pid, data, counters, rng.choice((0, 0, 0, 1, 183, 184, 255)))
+	# A packet that is missing (a section that is not complete) or one that is twice
+	if len(packets) > 1 and rng.random() < 0.3:
+		del packets[rng.randrange(len(packets))]
+	elif rng.random() < 0.1:
+		packets.append(packets[-1])
+	# Now and then an adaptation field (with a length that is not right)
+	for index, packet in enumerate(packets):
+		if rng.random() < 0.05:
+			packets[index] = packet[:3] + bytes([rng.choice((0x30, 0x20, 0x00, 0x10))]) + packet[4:]
+	return packets
+
+
+def ts_fuzz(satpi, args):
+	"""Send malformed tables to the multicast group that a streamer session reads"""
+	seed = args.seed if args.seed is not None else int(time.time())
+	print('TS data: seed %d (repeat with --seed %d)' % (seed, seed))
+	rng = random.Random(seed)
+
+	# A streamer session that reads the group. The stream is read in a thread.
+	sock = socket.create_connection((satpi.host, satpi.http_port), timeout=5)
+	sock.sendall(('GET /?%s HTTP/1.1\r\nHost: x\r\n\r\n' % STREAMER).encode())
+	first = sock.recv(4096)
+	if status(first) != 200:
+		sock.close()
+		return 'the streamer session did not start (status %d), is the streamer input free?' % status(first)
+	stop = threading.Event()
+
+	def drain():
+		sock.settimeout(1.0)
+		while not stop.is_set():
+			try:
+				if sock.recv(65536) == b'':
+					break
+			except socket.timeout:
+				continue
+			except OSError:
+				break
+
+	thread = threading.Thread(target=drain, daemon=True)
+	thread.start()
+	time.sleep(1.0)
+
+	sender = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+	sender.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)
+	if args.iface:
+		sender.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(args.iface))
+
+	counters = {}
+	recent = []
+	result = None
+	try:
+		sent = 0
+		while sent < args.ts_count:
+			packets = ts_iteration(rng, counters)
+			batch = []
+			index = 0
+			while index < len(packets):
+				count = rng.randint(1, 7)
+				datagram = b''.join(packets[index:index + count])
+				index += count
+				sender.sendto(datagram, TS_GROUP)
+				batch.append(datagram)
+				sent += 1
+			recent = (recent + [batch])[-10:]
+			if sent % 100 < len(batch):
+				time.sleep(0.05)
+				if not satpi.alive():
+					name = 'ts-fuzz-%d.hex' % seed
+					with open(name, 'w') as output:
+						for batch_data in recent:
+							for datagram in batch_data:
+								output.write(datagram.hex() + '\n')
+					result = ('SatPI does not answer after about %d datagrams (%s). The last datagrams are in %s'
+						% (sent, satpi.error, name))
+					break
+			time.sleep(0.002)
+	finally:
+		stop.set()
+		sender.close()
+		sock.close()
+	return result
+
+
+def build_tests(satpi, args):
+	"""A list of (name, function). A function returns a text when the test failed. SatPI that
+	does not answer anymore after a test is also a failure."""
+	tests = []
+
+	def add(name, function):
+		tests.append((name, function))
+
+	# --- HTTP: a request that can not be used
+	for value in ('99999999999', 'abc', '-5', '2000000'):
+		add('HTTP Content-Length: %s' % value, lambda v=value: satpi.tcp(satpi.http_port,
+			('POST /x HTTP/1.1\r\nHost: x\r\nContent-Length: %s\r\n\r\n' % v).encode(), 2.0))
+	add('HTTP empty request', lambda: satpi.tcp(satpi.http_port, b'\r\n\r\n'))
+	add('HTTP garbage', lambda: satpi.tcp(satpi.http_port, bytes(range(256)) * 20 + b'\r\n\r\n'))
+	add('HTTP NUL in the path', lambda: satpi.tcp(satpi.http_port, b'GET /\x00 HTTP/1.1\r\n\r\n'))
+	add('HTTP long path (70000)', lambda: satpi.get('/' + 'A' * 70000))
+	add('HTTP many headers', lambda: satpi.tcp(satpi.http_port,
+		b'GET / HTTP/1.1\r\n' + b'A: B\r\n' * 20000 + b'\r\n', 3.0))
+	add('HTTP request without end', lambda: satpi.tcp(satpi.http_port,
+		b'GET / HTTP/1.1\r\nHost: x\r\n', 5.0))
+
+	# --- HTTP: files outside of the web directory
+	for path in ('/../../../../etc/passwd', '/%2e%2e/%2e%2e/etc/passwd', '//etc/passwd',
+			'/etc/passwd', '/..\\..\\etc\\passwd', '/x/../../etc/passwd'):
+		def traversal(p=path):
+			if b'root:' in satpi.get(p):
+				return 'a file outside of the web directory was returned'
+		add('HTTP path %s' % path, traversal)
+
+	# --- HTTP: stop and restart (never with the header, that would really stop SatPI)
+	for path in ('/STOP', '/RESTART'):
+		def without_header(p=path):
+			code = status(satpi.tcp(satpi.http_port,
+				('POST %s HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n' % p).encode()))
+			if code != 403:
+				return 'POST %s without the header: expected 403, got %d' % (p, code)
+		add('HTTP POST %s without header' % path, without_header)
+
+		def get_request(p=path):
+			code = status(satpi.get(p))
+			if code != 404:
+				return 'GET %s: expected 404, got %d' % (p, code)
+		add('HTTP GET %s' % path, get_request)
+
+	# --- HTTP: the parameters of a stream
+	for pids in ('100000', '-1', '8192', '8193', '99999999999', 'abc', '0,1,100000,-1,abc,2300',
+			',,,', '-', '1e3'):
+		add('HTTP pids=%s' % pids, lambda p=pids: satpi.get('/?%s&pids=%s' % (STREAMER, p)))
+	for query in ('freq=1e999&msys=dvbc', 'freq=99999999999&msys=dvbc',
+			'freq=402&sr=99999999999&msys=dvbc&mtype=256qam', 'freq=402&bw=1e9&msys=dvbt',
+			'src=99999999999&freq=11000&msys=dvbs2', 'fe=99999999999&msys=dvbc&freq=402',
+			'stream=99999999999', 'plp=99999999999&isi=99999999999&msys=dvbt2&freq=402',
+			'msys=streamer&uri=%22udp@239.1.1.1:abc%22',
+			'msys=streamer&uri=%22udp@239.1.1.1:99999999999%22', 'msys=streamer&uri=%22udp@%22'):
+		add('HTTP ?%s' % query, lambda q=query: satpi.get('/?' + q))
+
+	def multicast_get():
+		code = status(satpi.get('/?%s&multicast=192.168.1.250,5004,5005,5' % STREAMER))
+		if code != 403:
+			return 'multicast to a unicast address: expected 403, got %d' % code
+	add('HTTP multicast to a unicast address', multicast_get)
+
+	# --- RTSP
+	base = 'rtsp://%s:%d/?%s&pids=0' % (satpi.host, satpi.rtsp_port, STREAMER)
+	add('RTSP garbage', lambda: satpi.tcp(satpi.rtsp_port, bytes(range(256)) * 20 + b'\r\n\r\n'))
+	add('RTSP OPTIONS CSeq abc', lambda: satpi.rtsp('OPTIONS', '*', ['CSeq: abc']))
+	add('RTSP OPTIONS CSeq 99999999999', lambda: satpi.rtsp('OPTIONS', '*', ['CSeq: 99999999999']))
+	add('RTSP DESCRIBE', lambda: satpi.rtsp('DESCRIBE', 'rtsp://x/', ['CSeq: 1']))
+	add('RTSP PLAY unknown session', lambda: satpi.rtsp('PLAY', 'rtsp://x/stream=1',
+		['CSeq: 1', 'Session: 99999999999']))
+	add('RTSP TEARDOWN unknown session', lambda: satpi.rtsp('TEARDOWN', 'rtsp://x/stream=99999999999',
+		['CSeq: 1', 'Session: abc']))
+	add('RTSP SETUP client_port 99999999999', lambda: satpi.rtsp('SETUP', base,
+		['CSeq: 1', 'Transport: RTP/AVP;unicast;client_port=99999999999-5']))
+	add('RTSP SETUP client_port 0', lambda: satpi.rtsp('SETUP', base,
+		['CSeq: 1', 'Transport: RTP/AVP;unicast;client_port=0-0']))
+
+	def bad_destination():
+		code = status(satpi.rtsp('SETUP', base, ['CSeq: 1',
+			'Transport: RTP/AVP;multicast;destination=192.168.1.250;port=5004-5005']))
+		if code != 403:
+			return 'multicast to a unicast address: expected 403, got %d' % code
+	add('RTSP SETUP multicast to a unicast address', bad_destination)
+
+	add('RTSP SETUP multicast ttl 99999999999 (leaves a session)', lambda: satpi.rtsp('SETUP', base,
+		['CSeq: 1', 'Transport: RTP/AVP;multicast;destination=239.1.1.1;port=5004-5005;ttl=99999999999']))
+
+	# --- SSDP
+	if not args.no_ssdp:
+		uuid = 'USN: uuid:abc::urn:ses-com:device:SatIPServer:1\r\n'
+		for name, message in (
+				('NOTIFY, USN too short', 'NOTIFY * HTTP/1.1\r\nUSN: x\r\n\r\n'),
+				('NOTIFY, DEVICEID is not a number',
+					'NOTIFY * HTTP/1.1\r\n' + uuid + 'DEVICEID.SES.COM: abc\r\n\r\n'),
+				('NOTIFY, DEVICEID too big',
+					'NOTIFY * HTTP/1.1\r\n' + uuid + 'DEVICEID.SES.COM: 99999999999999\r\n\r\n'),
+				('NOTIFY, SERVER of two words',
+					'NOTIFY * HTTP/1.1\r\n' + uuid + 'DEVICEID.SES.COM: 5\r\nSERVER: A B\r\n\r\n'),
+				('M-SEARCH, USER-AGENT of two words',
+					'M-SEARCH * HTTP/1.1\r\nST: urn:ses-com:device:SatIPServer:1\r\nUSER-AGENT: A B\r\n\r\n'),
+				('M-SEARCH, DEVICEID of another device',
+					'M-SEARCH * HTTP/1.1\r\nDEVICEID.SES.COM: 77\r\n\r\n'),
+				('garbage', bytes(range(256)) * 4 + b'\r\n\r\n')):
+			add('SSDP ' + name, lambda m=message: satpi.ssdp(m))
+
+	# --- A client that is too slow (SatPI gives up after about 15 seconds)
+	if args.slow:
+		def slow_client():
+			start = time.time()
+			try:
+				with socket.create_connection((satpi.host, satpi.http_port), timeout=5) as sock:
+					sock.sendall(b'GET /index.html HTTP/1.1\r\n')
+					sock.settimeout(1.0)
+					while time.time() - start < 25:
+						try:
+							sock.sendall(b'X-Slow: 1\r\n')
+							if sock.recv(1) == b'':
+								break
+						except socket.timeout:
+							pass
+						time.sleep(2)
+			except (ConnectionError, OSError):
+				pass
+			if time.time() - start >= 24:
+				return 'the connection of a slow client was not closed within 24 seconds'
+		add('HTTP slow client (25 s)', slow_client)
+
+	# --- The settings
+	if not args.no_settings:
+		def post_without_header():
+			code = satpi.post('/SatPI.xml', '<data/>', header=False)
+			if code != 403:
+				return 'POST of the settings without the header: expected 403, got %d' % code
+		add('Settings POST without header', post_without_header)
+
+		def web_path():
+			original = satpi.fetch_settings()
+			root = ET.fromstring(original)
+			changed = 0
+			for element in root.iter('webPath'):
+				for value in element.iter('value'):
+					value.text = '/'
+					changed += 1
+			if changed == 0:
+				return 'the element webPath is not in the settings, this test shows nothing'
+			satpi.post('/SatPI.xml', ET.tostring(root, encoding='unicode', short_empty_elements=False))
+			leaked = b'root:' in satpi.get('/etc/passwd')
+			satpi.post('/SatPI.xml', original)
+			if leaked:
+				return 'the web path could be changed: a file outside of the web directory was returned'
+		add('Settings: webPath /', web_path)
+
+		def numbers_test():
+			# For every kind of wrong number: post the settings with that number in every number
+			# input, and check that nothing is accepted. The settings are restored after each kind.
+			# (A number with text behind it, like 1e999, is read as 1, as std::stoi did.)
+			original = satpi.fetch_settings()
+			before = numbers(original)
+			kinds = (
+				('above the maximum', lambda lo, hi: None if hi is None else str(hi + 1)),
+				('below the minimum', lambda lo, hi: None if lo is None else str(lo - 1)),
+				('99999999999', lambda lo, hi: '99999999999'),
+				('2147483648', lambda lo, hi: '2147483648'),
+				('4294967296', lambda lo, hi: '4294967296'),
+				('-1', lambda lo, hi: '-1'),
+				('abc', lambda lo, hi: 'abc'),
+				('empty', lambda lo, hi: ''))
+			failures = []
+			for name, make_value in kinds:
+				code = satpi.post('/SatPI.xml', mutated(original, make_value))
+				if code != 204:
+					failures.append('%s: the answer was %d (an error while reading the settings?)' % (name, code))
+				if not satpi.alive():
+					return 'SatPI stopped with the number %s in every number input' % name
+				after = numbers(satpi.fetch_settings())
+				accepted = [path for path in before if before[path] != after.get(path)]
+				if accepted:
+					failures.append('%s was accepted: %s' % (name, ', '.join(accepted)))
+				satpi.post('/SatPI.xml', original)
+			if failures:
+				return '; '.join(failures)
+		add('Settings: wrong numbers in every number input', numbers_test)
+
+	# --- Malformed TS data (the tables) over the streamer input, only with --ts
+	if args.ts:
+		add('TS data: malformed tables over the streamer (%d datagrams)' % args.ts_count,
+			lambda: ts_fuzz(satpi, args))
+
+	return tests
+
+
+def main():
+	parser = argparse.ArgumentParser(description='Send malformed requests to a running SatPI')
+	parser.add_argument('--host', default='127.0.0.1')
+	parser.add_argument('--http-port', type=int, default=8875)
+	parser.add_argument('--rtsp-port', type=int, default=554)
+	parser.add_argument('--iface', default='', help='address to send the SSDP messages from')
+	parser.add_argument('--slow', action='store_true', help='also test a client that is too slow')
+	parser.add_argument('--no-ssdp', action='store_true')
+	parser.add_argument('--no-settings', action='store_true')
+	parser.add_argument('--ts', action='store_true', help='also send malformed TS data (tables)')
+	parser.add_argument('--ts-count', type=int, default=3000, help='number of UDP datagrams for --ts')
+	parser.add_argument('--seed', type=int, default=None, help='seed of the random TS data, to repeat a run')
+	args = parser.parse_args()
+
+	satpi = Satpi(args.host, args.http_port, args.rtsp_port, args.iface)
+	if not satpi.alive():
+		print('SatPI does not answer on %s' % satpi.url('/SatPI.xml'))
+		print('Reason: %s' % satpi.error)
+		print('Nothing is sent, so this is not caused by the tests. Is SatPI running?')
+		return 2
+
+	failed = 0
+	for name, function in build_tests(satpi, args):
+		note = ''
+		error = None
+		try:
+			error = function()
+		except Exception as exception:
+			# A connection that is closed is fine, the check below decides
+			note = ' (%s)' % type(exception).__name__
+		time.sleep(0.2)
+		stopped = not satpi.alive()
+		if isinstance(error, str):
+			result = 'FAIL: ' + error
+		elif stopped:
+			result = 'FAIL: SatPI does not answer anymore'
+		else:
+			result = 'ok'
+		if result != 'ok':
+			failed += 1
+		print('%-60s %s%s' % (name, result, note))
+		sys.stdout.flush()
+		if stopped:
+			print('SatPI is not running anymore, stopping here (%s)' % satpi.error)
+			break
+
+	print('\n%s' % ('All tests passed' if failed == 0 else '%d test(s) failed' % failed))
+	print('Restart SatPI now (one test leaves a multicast session):')
+	print("  curl -X POST -H 'X-Requested-With: SatPI' %s" % satpi.url('/RESTART'))
+	return 1 if failed else 0
+
+
+if __name__ == '__main__':
+	sys.exit(main())

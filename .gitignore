@@ -1,5 +1,6 @@
 /src/Version.cpp
 /obj
+/obj-asan
 /html
 /logs
 /latex
@@ -13,6 +14,7 @@
 *.*~
 *~
 satpi
+satpi-asan
 *.zip
 *.xz
 *.7z
