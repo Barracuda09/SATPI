@@ -221,14 +221,15 @@ void Frontend::doAddToXML(std::string &xml) const {
 
 void Frontend::doFromXML(const std::string &xml) {
 	std::string element;
-	if (findXMLElement(xml, "dvrbuffer.value", element)) {
-		const unsigned int newSize = std::stoi(element);
-		_dvrBufferSizeMB = (newSize < MAX_DVR_BUFFER_SIZE) ?
-			newSize : DEFAULT_DVR_BUFFER_SIZE;
+	// The same ranges as the Web-GUI, a value that is not usable is ignored
+	int value = 0;
+	if (findXMLElement(xml, "dvrbuffer.value", element) &&
+			StringConverter::toInt(element, value, 0, static_cast<int>(MAX_DVR_BUFFER_SIZE) - 1)) {
+		_dvrBufferSizeMB = value;
 	}
-	if (findXMLElement(xml, "waitOnLockTimeout.value", element)) {
-		const unsigned int c = std::stoi(element);
-		_waitOnLockTimeout = (c < MAX_WAIT_ON_LOCK_TIMEOUT) ? c : MAX_WAIT_ON_LOCK_TIMEOUT;
+	if (findXMLElement(xml, "waitOnLockTimeout.value", element) &&
+			StringConverter::toInt(element, value, 0, static_cast<int>(MAX_WAIT_ON_LOCK_TIMEOUT))) {
+		_waitOnLockTimeout = value;
 	}
 	if (findXMLElement(xml, "forceOldStyleStatus.value", element)) {
 		_oldApiCallStats = (element == "true") ? true : false;
