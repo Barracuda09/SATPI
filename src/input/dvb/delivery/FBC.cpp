@@ -108,8 +108,12 @@ void FBC::doFromXML(const std::string &xml) {
 			writeProcData(_index, "fbc_link", _fbcLinked ? 1 : 0);
 		}
 		if (findXMLElement(xml, "fbcConnection.value", element)) {
-			_fbcConnect = std::stoi(element) + _offset;
-			writeProcData(_index, "fbc_connect", _fbcConnect);
+			// The number of a tuner, a value that is not usable is not written to the driver
+			int connect = 0;
+			if (StringConverter::toInt(element, connect, 0, 127)) {
+				_fbcConnect = connect + _offset;
+				writeProcData(_index, "fbc_connect", _fbcConnect);
+			}
 		}
 		if (_satTuner && findXMLElement(xml, "sendDiSEqcViaRootTuner.value", element)) {
 			_sendDiSEqcViaRootTuner =  (element == "true") ? true : false;
@@ -231,7 +235,11 @@ void FBC::readConnectionChoices(const FeIndex index, int offset) {
 		std::string idx;
 		std::string name;
 		if (tokenizerChoice.isNextToken(idx) && tokenizerChoice.isNextToken(name)) {
-			_choices[std::stoi(idx) + offset] = name;
+			// The file is from the system, but a line that is not a number is skipped
+			int number = 0;
+			if (StringConverter::toInt(idx, number)) {
+				_choices[number + offset] = name;
+			}
 		}
 	}
 }

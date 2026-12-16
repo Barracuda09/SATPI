@@ -29,6 +29,22 @@ namespace input::dvb {
 
 using namespace input::dvb::delivery;
 
+namespace {
+
+// The limits of a request, so a value of a client always fits in the (integer) values that
+// are used for tuning. They are far above what a real tuner can do.
+
+/// The frequency is saved in kHz as an unsigned 32 bit number
+constexpr double MAX_FREQUENCY_MHZ = 4000000.0;
+
+/// The symbol rate is saved in Hz as an signed 32 bit number
+constexpr int MAX_SYMBOL_RATE_KSYM = 2000000;
+
+/// The bandwidth is saved in Hz as an signed 32 bit number
+constexpr double MAX_BANDWIDTH_MHZ = 1000.0;
+
+}
+
 // =============================================================================
 // -- Constructors and destructor ----------------------------------------------
 // =============================================================================
@@ -112,7 +128,12 @@ void FrontendData::doInitialize() {
 void FrontendData::doParseStreamString(const FeID id, const TransportParamVector& params) {
 	// Save freq FIRST because of possible initializing of channel data
 	const double oldFreq = _freq / 1000.0;
-	const double reqFreq = params.getDoubleParameter("freq");
+	double reqFreq = params.getDoubleParameter("freq");
+	// A frequency that does not fit in the (kHz) value is not usable, treat it as not requested
+	if (reqFreq > MAX_FREQUENCY_MHZ) {
+		SI_LOG_ERROR("Frontend: @#1, Frequency @#2 is too high, ignoring it", id, reqFreq);
+		reqFreq = -1.0;
+	}
 	if (reqFreq != -1.0) {
 		// TransportParamVector has on first position the Method
 		const std::string method = params[0];
@@ -176,7 +197,7 @@ void FrontendData::doParseStreamString(const FeID id, const TransportParamVector
 		}
 	}
 	const int sr = params.getIntParameter("sr");
-	if (sr != -1) {
+	if (sr != -1 && sr <= MAX_SYMBOL_RATE_KSYM) {
 		_srate = sr * 1000;
 	}
 	const input::InputSystem msys = params.getMSYSParameter();
@@ -316,7 +337,7 @@ void FrontendData::doParseStreamString(const FeID id, const TransportParamVector
 		_inversion = specinv;
 	}
 	const double bw = params.getDoubleParameter("bw");
-	if (bw != -1) {
+	if (bw != -1 && bw <= MAX_BANDWIDTH_MHZ) {
 		_bandwidthHz = bw * 1000000.0;
 	}
 	const std::string tmode = StringConverter::stringToLower(params.getParameter("tmode"));

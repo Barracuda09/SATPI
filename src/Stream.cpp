@@ -114,7 +114,10 @@ void Stream::doFromXML(const std::string &xml) {
 		_enabled = (element == "true") ? true : false;
 	}
 	if (findXMLElement(xml, "rtcpSignalUpdate.value", element)) {
-		_rtcpSignalUpdate = std::stoi(element);
+		int update = 0;
+		if (StringConverter::toInt(element, update, 1, 5)) {
+			_rtcpSignalUpdate = update;
+		}
 	}
 	_device->fromXML(xml);
 }

@@ -24,7 +24,6 @@
 #include <StringConverter.h>
 
 #include <chrono>
-#include <cctype>
 #include <thread>
 
 #include <unistd.h>
@@ -97,18 +96,11 @@
 
 					// check do we need to read more?
 					const std::string parameter = client.getHeaders().getFieldParameter("Content-Length");
-					std::size_t contentLength = 0;
+					unsigned long contentLength = 0;
 					if (!parameter.empty()) {
-						// A value that is not a (usable) number is not accepted
-						if (!std::isdigit(static_cast<unsigned char>(parameter[0]))) {
-							return -1;
-						}
-						try {
-							contentLength = std::stoul(parameter);
-						} catch (...) {
-							return -1;
-						}
-						if (contentLength > HTTPC_MAX_MESSAGE_SIZE) {
+						// A value that is not a (usable) number, or too big, is not accepted
+						if (!StringConverter::toULong(parameter, contentLength) ||
+								contentLength > HTTPC_MAX_MESSAGE_SIZE) {
 							return -1;
 						}
 					}

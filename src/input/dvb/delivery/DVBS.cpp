@@ -108,7 +108,10 @@ namespace input::dvb::delivery {
 			_higherLnbVoltage = (element == "true") ? true : false;
 		}
 		if (findXMLElement(xml, "diseqcType.value", element)) {
-			const DiseqcType type = static_cast<DiseqcType>(std::stoi(element));
+			// A value that is not a number is not a type (see the default below)
+			int value = -1;
+			StringConverter::toInt(element, value);
+			const DiseqcType type = integerToEnum<DiseqcType>(value);
 			switch (type) {
 				case DiseqcType::Switch:
 					_diseqcType = DiseqcType::Switch;

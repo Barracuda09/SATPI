@@ -79,15 +79,8 @@ bool StreamClient::processStreamingRequest(const SocketClient &client) {
 	// Split message into Headers
 	HeaderVector headers = client.getHeaders();
 
-	// Save clients seq number
-	const std::string cseq = headers.getFieldParameter("CSeq");
-	if (!cseq.empty()) {
-		try {
-			_commandSeq = std::stoi(cseq);
-		} catch (...) {
-			// Not a usable number, keep the previous one
-		}
-	}
+	// Save clients seq number, the previous one stays when it is not a usable number
+	StringConverter::toInt(headers.getFieldParameter("CSeq"), _commandSeq);
 
 	// Save clients User-Agent
 	const std::string userAgent = headers.getFieldParameter("User-Agent");

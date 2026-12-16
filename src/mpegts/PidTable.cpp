@@ -81,6 +81,11 @@ std::string PidTable::getPidCSV() const {
 }
 
 void PidTable::setPID(const int pid, const bool use) noexcept {
+	// A PID is the index in the table, never go outside of it. The PIDs of a client are
+	// checked before (Filter::parsePIDString), this is only to be sure.
+	if (pid < 0 || pid >= MAX_PIDS) {
+		return;
+	}
 	switch (_data[pid].state) {
 		case State::Closed:
 			if (use) {
@@ -107,6 +112,9 @@ void PidTable::setPID(const int pid, const bool use) noexcept {
 }
 
 void PidTable::setPIDClosed(const int pid) noexcept {
+	if (pid < 0 || pid >= MAX_PIDS) {
+		return;
+	}
 	switch (_data[pid].state) {
 		case State::ShouldCloseReopen:
 			_data[pid].state = State::ShouldOpen;

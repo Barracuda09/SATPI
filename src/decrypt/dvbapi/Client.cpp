@@ -536,14 +536,16 @@ namespace decrypt::dvbapi {
 
 	void Client::doFromXML(const std::string &xml) {
 		std::string element;
+		// The same ranges as the Web-GUI
+		int value = 0;
 		if (findXMLElement(xml, "OSCamIP.value", element)) {
 			_serverIPAddr = element;
 		}
-		if (findXMLElement(xml, "OSCamPORT.value", element)) {
-			_serverPort = std::stoi(element.data());
+		if (findXMLElement(xml, "OSCamPORT.value", element) && StringConverter::toInt(element, value, 0, 65535)) {
+			_serverPort = value;
 		}
-		if (findXMLElement(xml, "AdapterOffset.value", element)) {
-			_adapterOffset = std::stoi(element.data());
+		if (findXMLElement(xml, "AdapterOffset.value", element) && StringConverter::toInt(element, value, 0, 128)) {
+			_adapterOffset = value;
 		}
 		if (findXMLElement(xml, "OSCamEnabled.value", element)) {
 			_enabled = (element == "true") ? true : false;

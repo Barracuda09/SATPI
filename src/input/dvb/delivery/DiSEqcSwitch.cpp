@@ -38,7 +38,7 @@ namespace input::dvb::delivery {
 	bool DiSEqcSwitch::sendDiseqc(const int feFD, const FeID id, uint32_t &freq,
 			const int src, const Lnb::Polarization pol) {
 		bool hiband = false;
-		if (src > _numberOfInputs) {
+		if (src >= _numberOfInputs) {
 			_lnb[0].getIntermediateFrequency(id, freq, hiband, pol);
 		} else {
 			_lnb[src].getIntermediateFrequency(id, freq, hiband, pol);
@@ -143,7 +143,10 @@ namespace input::dvb::delivery {
 	void DiSEqcSwitch::doNextFromXML(const std::string &xml) {
 		std::string element;
 		if (findXMLElement(xml, "switchType.value", element)) {
-			const auto type = integerToEnum<SwitchType>(std::stoi(element));
+			// A value that is not a number is not a type (see the default below)
+			int value = -1;
+			StringConverter::toInt(element, value);
+			const auto type = integerToEnum<SwitchType>(value);
 			switch (type) {
 				case SwitchType::COMMITTED:
 					_switchType = SwitchType::COMMITTED;
@@ -162,12 +165,15 @@ namespace input::dvb::delivery {
 			}
 		}
 		if (findXMLElement(xml, "numberOfInputs.value", element)) {
-			const int n = std::stoi(element);
-			_numberOfInputs = (n > 0) ? n : 1;
-			_lnb.resize(_numberOfInputs);
+			// Same range as the Web-GUI, so the list of LNBs can not become (very) big
+			int n = 0;
+			if (StringConverter::toInt(element, n, 1, 16)) {
+				_numberOfInputs = n;
+				_lnb.resize(_numberOfInputs);
+			}
 		}
 		for (int i = 0; i < _numberOfInputs; ++i) {
-			if (findXMLElement(xml, "lnb" + i + 1, element)) {
+			if (findXMLElement(xml, StringConverter::stringFormat("lnb@#1", i + 1), element)) {
 				_lnb[i].fromXML(element);
 			}
 		}

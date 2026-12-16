@@ -64,17 +64,22 @@ namespace input::dvb::delivery {
 
 	void Lnb::doFromXML(const std::string &xml) {
 		std::string element;
+		int value = 0;
 		if (findXMLElement(xml, "lnbtype", element)) {
-			_type = static_cast<LNBType>(std::stoi(element));
+			// A value that is not a number is not changed
+			if (StringConverter::toInt(element, value)) {
+				_type = integerToEnum<LNBType>(value);
+			}
 		}
-		if (findXMLElement(xml, "lofSwitch.value", element)) {
-			_switchlof = std::stoi(element) * 1000UL;
+		// The frequencies are in MHz, with the same range as the Web-GUI
+		if (findXMLElement(xml, "lofSwitch.value", element) && StringConverter::toInt(element, value, 0, 20000)) {
+			_switchlof = value * 1000UL;
 		}
-		if (findXMLElement(xml, "lofLow.value", element)) {
-			_lofLow = std::stoi(element) * 1000UL;
+		if (findXMLElement(xml, "lofLow.value", element) && StringConverter::toInt(element, value, 0, 20000)) {
+			_lofLow = value * 1000UL;
 		}
-		if (findXMLElement(xml, "lofHigh.value", element)) {
-			_lofHigh = std::stoi(element) * 1000UL;
+		if (findXMLElement(xml, "lofHigh.value", element) && StringConverter::toInt(element, value, 0, 20000)) {
+			_lofHigh = value * 1000UL;
 		}
 	}
 

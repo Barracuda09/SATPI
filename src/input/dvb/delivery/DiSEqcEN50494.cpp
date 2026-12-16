@@ -86,14 +86,16 @@ namespace input::dvb::delivery {
 
 	void DiSEqcEN50494::doNextFromXML(const std::string &xml) {
 		std::string element;
-		if (findXMLElement(xml, "chFreq.value", element)) {
-			_chFreq = std::stoi(element);
+		// The same ranges as the Web-GUI
+		int value = 0;
+		if (findXMLElement(xml, "chFreq.value", element) && StringConverter::toInt(element, value, 0, 2150)) {
+			_chFreq = value;
 		}
-		if (findXMLElement(xml, "chSlot.value", element)) {
-			_chSlot = std::stoi(element);
+		if (findXMLElement(xml, "chSlot.value", element) && StringConverter::toInt(element, value, 0, 7)) {
+			_chSlot = value;
 		}
-		if (findXMLElement(xml, "pin.value", element)) {
-			_pin = std::stoi(element);
+		if (findXMLElement(xml, "pin.value", element) && StringConverter::toInt(element, value, 0, 256)) {
+			_pin = value;
 		}
 		if (findXMLElement(xml, "lnb1", element)) {
 			_lnb.fromXML(element);

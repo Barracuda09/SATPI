@@ -84,12 +84,8 @@ void Transformation::doFromXML(const std::string &xml) {
 	if (findXMLElement(xml, "advertiseAsType.value", element)) {
 		// A value that is not a number is wrong, then it is not changed (see the switch below)
 		int value = -1;
-		try {
-			value = std::stoi(element);
-		} catch (...) {
-			value = -1;
-		}
-		const AdvertiseAs type = static_cast<AdvertiseAs>(value);
+		StringConverter::toInt(element, value);
+		const AdvertiseAs type = integerToEnum<AdvertiseAs>(value);
 		switch (type) {
 			case AdvertiseAs::NONE:
 				_advertiseAs = AdvertiseAs::NONE;

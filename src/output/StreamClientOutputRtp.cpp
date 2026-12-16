@@ -19,7 +19,6 @@
 */
 #include <output/StreamClientOutputRtp.h>
 
-#include <cctype>
 #include <cerrno>
 
 extern const char* const satpi_version;
@@ -33,15 +32,8 @@ constexpr int MAX_MULTICAST_TTL = 15;
 
 /// Convert a port of the 'Transport' header, the default is used when it is not a usable port
 int toPort(const std::string &text, const int defaultPort) {
-	if (text.empty() || !std::isdigit(static_cast<unsigned char>(text[0]))) {
-		return defaultPort;
-	}
-	try {
-		const int value = std::stoi(text);
-		return (value > 0 && value <= 65535) ? value : defaultPort;
-	} catch (...) {
-		return defaultPort;
-	}
+	int value = 0;
+	return (StringConverter::toInt(text, value) && value > 0 && value <= 65535) ? value : defaultPort;
 }
 
 }

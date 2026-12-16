@@ -22,9 +22,6 @@
 #include <Log.h>
 #include <StringConverter.h>
 
-#include <cctype>
-#include <exception>
-
 // =============================================================================
 // -- Other member functions ---------------------------------------------------
 // =============================================================================
@@ -59,29 +56,17 @@ void TransportParamVector::replaceParameter(
 }
 
 double TransportParamVector::getDoubleParameter(const std::string_view parameter) const {
-	const std::string val = getParameter(parameter);
-	if (val.empty() || !std::isdigit(static_cast<unsigned char>(val[0]))) {
-		return -1.0;
-	}
-	// A value that is too big or not usable is not an error for the whole request, ignore it
-	try {
-		return std::stof(val);
-	} catch (const std::exception &) {
-		return -1.0;
-	}
+	// -1 when there is no (usable) value, a value that is too big must not stop the request
+	float value = -1.0f;
+	StringConverter::toFloat(getParameter(parameter), value);
+	return value;
 }
 
 int TransportParamVector::getIntParameter(std::string_view parameter) const {
-	const std::string val = getParameter(parameter);
-	if (val.empty() || !std::isdigit(static_cast<unsigned char>(val[0]))) {
-		return -1;
-	}
-	// A value that is too big or not usable is not an error for the whole request, ignore it
-	try {
-		return std::stoi(val);
-	} catch (const std::exception &) {
-		return -1;
-	}
+	// -1 when there is no (usable) value, a value that is too big must not stop the request
+	int value = -1;
+	StringConverter::toInt(getParameter(parameter), value);
+	return value;
 }
 
 input::InputSystem TransportParamVector::getMSYSParameter() const {

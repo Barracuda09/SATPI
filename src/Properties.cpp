@@ -20,6 +20,7 @@
 #include <Properties.h>
 
 #include <Log.h>
+#include <StringConverter.h>
 
 extern const char* const satpi_version;
 
@@ -71,16 +72,16 @@ void Properties::doFromXML(const std::string &xml) {
 		_xmlDeviceDescriptionFile = element;
 	}
 	if (findXMLElement(xml, "httpport.value", element)) {
-		const unsigned int httpPort = std::stoi(element);
-		if (httpPort >= HTTP_PORT_MIN && httpPort <= TCP_PORT_MAX) {
-			_httpPort = _httpPortOpt != 0 ? _httpPortOpt : httpPort;
+		unsigned long httpPort = 0;
+		if (StringConverter::toULong(element, httpPort) && httpPort >= HTTP_PORT_MIN && httpPort <= TCP_PORT_MAX) {
+			_httpPort = _httpPortOpt != 0 ? _httpPortOpt : static_cast<unsigned int>(httpPort);
 			SI_LOG_INFO("Setting HTTP Port to: @#1", _httpPort);
 		}
 	}
 	if (findXMLElement(xml, "rtspport.value", element)) {
-		const unsigned int rtspPort = std::stoi(element);
-		if (rtspPort >= RTSP_PORT_MIN && rtspPort <= TCP_PORT_MAX) {
-			_rtspPort = _rtspPortOpt != 0 ? _rtspPortOpt : rtspPort;
+		unsigned long rtspPort = 0;
+		if (StringConverter::toULong(element, rtspPort) && rtspPort >= RTSP_PORT_MIN && rtspPort <= TCP_PORT_MAX) {
+			_rtspPort = _rtspPortOpt != 0 ? _rtspPortOpt : static_cast<unsigned int>(rtspPort);
 			SI_LOG_INFO("Setting RTSP Port to: @#1", _rtspPort);
 		}
 	}

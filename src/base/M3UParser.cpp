@@ -96,7 +96,12 @@ namespace base {
 				}
 				const std::string freqStr = findAndParseToken(token, "satip-freq=\"");
 				if (!freqStr.empty()) {
-					const double freq = std::stof(freqStr);
+					float freqValue = 0.0f;
+					if (!StringConverter::toFloat(freqStr, freqValue)) {
+						SI_LOG_ERROR("Error: satip-freq: @#1 is not a frequency, file: @#2", freqStr, filePath);
+						break;
+					}
+					const double freq = freqValue;
 					if (exist(freq)) {
 						SI_LOG_ERROR("Error: freq: @#1 already exists in file: @#2", freq, filePath);
 						break;

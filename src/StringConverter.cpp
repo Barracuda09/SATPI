@@ -23,7 +23,11 @@
 #include <input/dvb/dvbfix.h>
 
 #include <iostream>
+#include <cctype>
+#include <cerrno>
+#include <climits>
 #include <cstdarg>
+#include <cstdlib>
 
 void StringConverter::splitPath(const std::string &fullPath, std::string &path, std::string &file) {
 	std::string::size_type end = fullPath.find_last_of("/\\");
@@ -87,6 +91,58 @@ std::string StringConverter::trimWhitespace(const std::string_view str) {
 		}
 	}
 	return sub;
+}
+
+bool StringConverter::toInt(const std::string &text, int &value) {
+	if (text.empty() || !std::isdigit(static_cast<unsigned char>(text[0]))) {
+		return false;
+	}
+	errno = 0;
+	char *end = nullptr;
+	const long number = std::strtol(text.c_str(), &end, 10);
+	if (errno == ERANGE || number > INT_MAX) {
+		return false;
+	}
+	value = static_cast<int>(number);
+	return true;
+}
+
+bool StringConverter::toInt(const std::string &text, int &value, const int min, const int max) {
+	int number = 0;
+	if (!toInt(text, number) || number < min || number > max) {
+		return false;
+	}
+	value = number;
+	return true;
+}
+
+bool StringConverter::toULong(const std::string &text, unsigned long &value) {
+	if (text.empty() || !std::isdigit(static_cast<unsigned char>(text[0]))) {
+		return false;
+	}
+	errno = 0;
+	char *end = nullptr;
+	const unsigned long number = std::strtoul(text.c_str(), &end, 10);
+	if (errno == ERANGE) {
+		return false;
+	}
+	value = number;
+	return true;
+}
+
+bool StringConverter::toFloat(const std::string &text, float &value) {
+	if (text.empty() || !std::isdigit(static_cast<unsigned char>(text[0]))) {
+		return false;
+	}
+	errno = 0;
+	char *end = nullptr;
+	const float number = std::strtof(text.c_str(), &end);
+	// Too big (or too small) is not usable, the same as std::stof
+	if (errno == ERANGE) {
+		return false;
+	}
+	value = number;
+	return true;
 }
 
 std::string StringConverter::getline(const std::string_view msg,

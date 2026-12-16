@@ -33,6 +33,19 @@
 
 namespace mpegts {
 
+namespace {
+
+/// The highest PID that can be requested (a PID has 13 bits)
+constexpr int MAX_REQUESTED_PID = 8191;
+
+/// Convert a PID of a CSV list. A PID is an index of the PID table, so a value that is not a
+/// PID (0 - 8191) is never accepted.
+bool toPID(const std::string &text, int &pid) {
+	return StringConverter::toInt(text, pid, 0, MAX_REQUESTED_PID);
+}
+
+}
+
 // =============================================================================
 // -- Constructors and destructor ----------------------------------------------
 // =============================================================================
@@ -106,14 +119,14 @@ void Filter::doFromXML(const std::string &xml) {
 			_emulatePIDSAll = (element == "true") ? true : false;
 		}
 		if (findXMLElement(xml, "emuTotalPIDBuget.value", element)) {
-			_emuTotalPIDBuget = std::stoi(element);
+			StringConverter::toInt(element, _emuTotalPIDBuget, 5, 50);
 		}
 	}
 	if (findXMLElement(xml, "emuPMTBudget.value", element)) {
-		_emuPMTBudget = std::stoi(element);
+		StringConverter::toInt(element, _emuPMTBudget, 1, 8);
 	}
 	if (findXMLElement(xml, "filterCAID.value", element)) {
-		_filterCAID = std::stoi(element);
+		StringConverter::toInt(element, _filterCAID, 0, 65535);
 	}
 }
 
@@ -145,9 +158,10 @@ void Filter::parsePIDString(const FeID id, const std::string &reqPids, const boo
 				// Always open user/table pids too so PAT/SDT/NIT still flow for service discovery.
 				const StringVector userPidList = StringConverter::split(_userPids, ",");
 				for (const std::string& pid : userPidList) {
-					try {
-						_pidTable.setPID(std::stoi(pid), add);
-					} catch (const std::invalid_argument &) {
+					int p = 0;
+					if (toPID(pid, p)) {
+						_pidTable.setPID(p, add);
+					} else {
 						SI_LOG_ERROR("Frontend: @#1, Error, skipping PID: @#2", id, pid);
 					}
 				}
@@ -156,20 +170,20 @@ void Filter::parsePIDString(const FeID id, const std::string &reqPids, const boo
 	} else {
 		const StringVector reqPidList = StringConverter::split(reqPids, ",");
 		for (const std::string& pid : reqPidList) {
-			try {
-				if (const auto p = std::stoi(pid); p > 18 || add) {
-					_pidTable.setPID(p, add);
-				}
-			} catch (const std::invalid_argument &) {
+			int p = 0;
+			if (!toPID(pid, p)) {
 				SI_LOG_ERROR("Frontend: @#1, Error, skipping PID: @#2", id, pid);
+			} else if (p > 18 || add) {
+				_pidTable.setPID(p, add);
 			}
 		}
 		if (add) {
 			const StringVector userPidList = StringConverter::split(_userPids, ",");
 			for (const std::string& pid : userPidList) {
-				try {
-					_pidTable.setPID(std::stoi(pid), add);
-				} catch (const std::invalid_argument &) {
+				int p = 0;
+				if (toPID(pid, p)) {
+					_pidTable.setPID(p, add);
+				} else {
 					SI_LOG_ERROR("Frontend: @#1, Error, skipping PID: @#2", id, pid);
 				}
 			}

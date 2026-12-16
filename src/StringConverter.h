@@ -144,6 +144,31 @@ class StringConverter  {
 		///
 		static std::string trimWhitespace(std::string_view str);
 
+		/// Convert a text to a number, without an exception. A value of a client (like a 'CSeq',
+		/// a port or a frequency) that is too big or not a number must never stop SatPI.
+		/// The text has to start with a digit (so no sign and no spaces), what comes after the
+		/// digits is ignored (like std::stoi does).
+		/// <b>Example:</b> @c int cseq = 0; StringConverter::toInt(text, cseq); gives 0 when the
+		/// text is not usable.
+		/// @param text specifies the text to convert
+		/// @param value specifies the number. When the text is not usable (no number or too big),
+		/// @c value is not changed, so it keeps the value that was passed in. Pass in the value
+		/// that you want in that case (the default).
+		/// @retval true the text is converted and @c value has the number
+		/// @retval false the text is not a number, or it does not fit in the type, @c value is
+		/// not changed
+		static bool toInt(const std::string &text, int &value);
+
+		/// Same as @c toInt, but the number must also be between @c min and @c max (those
+		/// are allowed), else @c value is not changed. For settings that have a range.
+		static bool toInt(const std::string &text, int &value, int min, int max);
+
+		/// @see toInt
+		static bool toULong(const std::string &text, unsigned long &value);
+
+		/// @see toInt
+		static bool toFloat(const std::string &text, float &value);
+
 		///
 		static std::string stringToUpper(std::string_view str);
 

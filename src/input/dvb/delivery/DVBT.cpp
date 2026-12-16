@@ -50,8 +50,9 @@ namespace delivery {
 
 	void DVBT::doFromXML(const std::string &xml) {
 		std::string element;
-		if (findXMLElement(xml, "lna.value", element)) {
-			_lna = std::stoi(element);
+		int value = 0;
+		if (findXMLElement(xml, "lna.value", element) && StringConverter::toInt(element, value, 0, 5)) {
+			_lna = value;
 		}
 	}
 

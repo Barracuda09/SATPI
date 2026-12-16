@@ -73,7 +73,11 @@ void StreamerData::doParseStreamString(const FeID id, const TransportParamVector
 			_multiAddr = _uri.substr(begin, end - begin);
 			begin = end + 1;
 			end = _uri.size();
-			_port = std::stoi(_uri.substr(begin, end - begin));
+			// A port that is not usable (or not a port) stays 0
+			int port = 0;
+			if (StringConverter::toInt(_uri.substr(begin, end - begin), port, 1, 65535)) {
+				_port = port;
+			}
 		}
 	}
 	parseAndUpdatePidsTable(id, params);

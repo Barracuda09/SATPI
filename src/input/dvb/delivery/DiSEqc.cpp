@@ -43,14 +43,17 @@ namespace input::dvb::delivery {
 
 	void DiSEqc::doFromXML(const std::string &xml) {
 		std::string element;
-		if (findXMLElement(xml, "diseqc_repeat.value", element)) {
-			_diseqcRepeat = std::stoi(element);
+		// The same ranges as the Web-GUI. The delays are waited for (sleep) during tuning, so a
+		// big value would block the tuner.
+		int value = 0;
+		if (findXMLElement(xml, "diseqc_repeat.value", element) && StringConverter::toInt(element, value, 0, 10)) {
+			_diseqcRepeat = value;
 		}
-		if (findXMLElement(xml, "delayBeforeWrite.value", element)) {
-			_delayBeforeWrite = std::stoi(element);
+		if (findXMLElement(xml, "delayBeforeWrite.value", element) && StringConverter::toInt(element, value, 10, 200)) {
+			_delayBeforeWrite = value;
 		}
-		if (findXMLElement(xml, "delayAfterWrite.value", element)) {
-			_delayAfterWrite = std::stoi(element);
+		if (findXMLElement(xml, "delayAfterWrite.value", element) && StringConverter::toInt(element, value, 15, 180)) {
+			_delayAfterWrite = value;
 		}
 		doNextFromXML(xml);
 	}

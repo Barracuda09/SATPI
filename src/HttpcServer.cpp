@@ -156,17 +156,10 @@ void HttpcServer::processStreamingRequest(SocketClient &client) {
 	HeaderVector headers = client.getHeaders();
 	TransportParamVector params = client.getTransportParameters();
 
-	// Save clients seq number
+	// Save clients seq number, 0 when it is not a usable number
 	const std::string fieldCSeq = headers.getFieldParameter("CSeq");
 	int cseq = 0;
-	if (!fieldCSeq.empty()) {
-		try {
-			cseq = std::stoi(fieldCSeq);
-		} catch (...) {
-			// Not a usable number
-			cseq = 0;
-		}
-	}
+	StringConverter::toInt(fieldCSeq, cseq);
 	// Save sessionID and StreamID
 	const std::string sessionID = headers.getFieldParameter("Session");
 	const StreamID streamID = params.getIntParameter("stream");

@@ -25,7 +25,6 @@
 #include <Log.h>
 #include <Utils.h>
 
-#include <cctype>
 #include <chrono>
 #include <climits>
 #include <thread>
@@ -49,18 +48,11 @@ constexpr std::size_t MAX_KNOWN_SERVERS = 64;
 /// Convert the DEVICEID from a message to a number
 /// @retval false it is not a (usable) number, the message should be ignored
 bool toDeviceID(const std::string &text, unsigned int &value) {
-	if (text.empty() || !std::isdigit(static_cast<unsigned char>(text[0]))) {
+	unsigned long number = 0;
+	if (!StringConverter::toULong(text, number) || number > UINT_MAX) {
 		return false;
 	}
-	try {
-		const unsigned long number = std::stoul(text);
-		if (number > UINT_MAX) {
-			return false;
-		}
-		value = static_cast<unsigned int>(number);
-	} catch (...) {
-		return false;
-	}
+	value = static_cast<unsigned int>(number);
 	return true;
 }
 
@@ -108,14 +100,15 @@ void Server::doAddToXML(std::string &xml) const {
 void Server::doFromXML(const std::string &xml) {
 	base::MutexLock lock(_mutex);
 	std::string element;
-	if (findXMLElement(xml, "annouceTime.value", element)) {
-		_announceTimeSec = std::stoi(element.data());
+	int value = 0;
+	if (findXMLElement(xml, "annouceTime.value", element) && StringConverter::toInt(element, value, 0, 1800)) {
+		_announceTimeSec = value;
 	}
-	if (findXMLElement(xml, "bootID", element)) {
-		_bootID = std::stoi(element.data());
+	if (findXMLElement(xml, "bootID", element) && StringConverter::toInt(element, value, 0, INT_MAX)) {
+		_bootID = value;
 	}
-	if (findXMLElement(xml, "deviceID", element)) {
-		_deviceID = std::stoi(element.data());
+	if (findXMLElement(xml, "deviceID", element) && StringConverter::toInt(element, value, 0, INT_MAX)) {
+		_deviceID = value;
 	}
 }
 
