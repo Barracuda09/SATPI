@@ -199,9 +199,10 @@ endif
 OBJ_DIR = obj
 SRC_DIR = src
 
-# Get Version from git describe
+# Get Version from git describe. '--dirty' adds '-dirty' to the version when there are
+# changes that are not committed, so a build with local changes can be recognized
 ifneq ($(wildcard .git),)
-  VER1 = $(shell git describe --long --match "V*" 2> /dev/null)
+  VER1 = $(shell git describe --long --dirty --match "V*" 2> /dev/null)
   ifeq ($(VER1),)
     # Git describe failed. Adding "-unknown" postfix to mark this situation
     VER1 = $(shell git describe --match "V*" 2> /dev/null)-unknown
