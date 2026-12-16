@@ -73,11 +73,11 @@
 			page += addTableLineText('IP Address', xmlDoc, 'ipaddress');
 			page += addTableLineEntry('HTTP Port', xmlDoc, 'httpport');
 			page += addTableLineEntry('RTSP Port', xmlDoc, 'rtspport');
-			page += addTableLineEntry('SSDP Interval (sec)', xmlDoc, 'input1');
+			page += addTableLineEntry('SSDP Interval (sec)', xmlDoc, 'annouceTime');
 			page += addTableLineEntry('Satip Channel list (m3u)', xmlDoc, 'xsatipm3u');
 			page += addTableLineEntry('Satip Description XML', xmlDoc, 'xmldesc');
-			page += addTableLineEntry('Path to the Web-GUI', xmlDoc, 'webPath');
-			page += addTableLineEntry('Path to store Application Data', xmlDoc, 'appDataPath');
+			page += addTableLineText('Path to the Web-GUI (set with --http-path)', xmlDoc, 'webPath');
+			page += addTableLineText('Path to store Application Data (set with --app-data-path)', xmlDoc, 'appDataPath');
 			page += addTableLineEntry('Log messages to syslog', xmlDoc, 'syslog');
 			page += addTableLineEntry('Log Debug messages', xmlDoc, 'logDebug');
 		} else if (tab === 'oscam') {

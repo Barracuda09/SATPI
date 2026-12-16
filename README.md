@@ -44,6 +44,11 @@ Stopping and restarting SatPI (the buttons on the Home page) is a `POST` with th
 	curl -X POST -H 'X-Requested-With: SatPI' http://ip.of.your.box:8875/STOP
 	curl -X POST -H 'X-Requested-With: SatPI' http://ip.of.your.box:8875/RESTART
 
+The same header is needed to change the settings (a `POST` of `SatPI.xml`, what the Configure
+page does). The path of the Web-GUI and the path for the application data are not part of the
+settings: set them with the options `--http-path` and `--app-data-path`. The web server only
+serves files from the Web-GUI path.
+
 -------
 - The Description xml can be found like:
 	- http://ip.of.your.box:8875/desc.xml

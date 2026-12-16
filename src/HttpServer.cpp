@@ -142,12 +142,22 @@ bool HttpServer::methodPost(SocketClient &client) {
 				client.getIPAddressOfSocket(), file);
 			getHtmlBodyWithContent(htmlBody, HTML_FORBIDDEN, "", CONTENT_TYPE_HTML, 0, 0);
 		}
-	} else {
-		const std::string content = client.getContentFrom();
-		if (!content.empty() && file == "/SatPI.xml") {
-			_xml.fromXML(content);
+	} else if (file == "/SatPI.xml") {
+		// Changing the settings needs the same header as stop and restart (see above), so a page
+		// of another site can not change the settings of SatPI.
+		if (hasRequestedWithHeader(client)) {
+			const std::string content = client.getContentFrom();
+			if (!content.empty()) {
+				_xml.fromXML(content);
+			}
+			getHtmlBodyWithContent(htmlBody, HTML_NO_RESPONSE, "", CONTENT_TYPE_HTML, 0, 0);
+		} else {
+			SI_LOG_ERROR("Client: @#1 posted @#2 without the header 'X-Requested-With: SatPI', refused",
+				client.getIPAddressOfSocket(), file);
+			getHtmlBodyWithContent(htmlBody, HTML_FORBIDDEN, "", CONTENT_TYPE_HTML, 0, 0);
 		}
-		// setup reply
+	} else {
+		// Any other POST is ignored
 		getHtmlBodyWithContent(htmlBody, HTML_NO_RESPONSE, "", CONTENT_TYPE_HTML, 0, 0);
 	}
 

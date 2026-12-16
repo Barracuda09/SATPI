@@ -57,6 +57,8 @@ Properties::Properties(
 	_appdataPath = appdataPathOpt.empty() ? currentPathOpt : appdataPathOpt;
 	_webPathOpt = webPathOpt;
 	_appdataPathOpt = appdataPathOpt;
+	SI_LOG_INFO("Setting WEB Path to: @#1", _webPath);
+	SI_LOG_INFO("Setting App Data Path to: @#1", _appdataPath);
 }
 
 // =============================================================================
@@ -85,13 +87,14 @@ void Properties::doFromXML(const std::string &xml) {
 			SI_LOG_INFO("Setting RTSP Port to: @#1", _rtspPort);
 		}
 	}
-	if (findXMLElement(xml, "webPath.value", element)) {
-		_webPath = _webPathOpt.empty() ? element : _webPathOpt;
-		SI_LOG_INFO("Setting WEB Path to: @#1", _webPath);
+	// The paths can only be set with the options '--http-path' and '--app-data-path' (or are the
+	// default), never with the settings. A request (POST of SatPI.xml) that could change the
+	// path of the Web-GUI would let the web server serve any file of this system.
+	if (findXMLElement(xml, "webPath.value", element) && element != _webPath) {
+		SI_LOG_ERROR("The Web Path can not be changed by the settings, use --http-path (ignoring: @#1)", element);
 	}
-	if (findXMLElement(xml, "appDataPath.value", element)) {
-		_appdataPath = _appdataPathOpt.empty() ? element : _appdataPathOpt;
-		SI_LOG_INFO("Setting App Data Path to: @#1", _appdataPath);
+	if (findXMLElement(xml, "appDataPath.value", element) && element != _appdataPath) {
+		SI_LOG_ERROR("The App Data Path can not be changed by the settings, use --app-data-path (ignoring: @#1)", element);
 	}
 	if (findXMLElement(xml, "syslog.value", element)) {
 		const bool start = (element == "true") ? true : false;
