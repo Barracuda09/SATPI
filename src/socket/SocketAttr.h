@@ -58,6 +58,9 @@ class SocketAttr {
 		///
 		void setupSocketStructureWithAnyAddress(int port, int ttl);
 
+		/// Is this an IPv4 multicast address (224.0.0.0 - 239.255.255.255)?
+		static bool isMulticastAddress(const std::string &address);
+
 		/// Setup Socket type with protocol and open File Descriptor
 		/// @param type
 		/// @param protocol

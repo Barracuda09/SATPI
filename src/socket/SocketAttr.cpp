@@ -66,6 +66,14 @@
 		_addr.sin_port = 0;
 	}
 
+	bool SocketAttr::isMulticastAddress(const std::string &address) {
+		in_addr addr;
+		if (::inet_pton(AF_INET, address.c_str(), &addr) != 1) {
+			return false;
+		}
+		return (ntohl(addr.s_addr) & 0xF0000000u) == 0xE0000000u;
+	}
+
 	void SocketAttr::setupSocketStructure(const std::string_view ipAddr,
 			const int port, const int ttl) {
 		// fill in the socket structure with host information

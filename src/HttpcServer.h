@@ -95,6 +95,11 @@ class HttpcServer :
 		/// port when that is not the standard RTSP port (554)
 		std::string getRtspAddress() const;
 
+		/// Is the requested transport of this streaming request something that we accept? A multicast
+		/// stream may only go to a multicast address, else a client could let us send the stream
+		/// to any other address.
+		bool isTransportAllowed(const SocketClient &client) const;
+
 		/// HTTP Method for getting the required files or stream
 		virtual bool methodGet(SocketClient &UNUSED(client), bool UNUSED(headOnly)) {
 			return false;

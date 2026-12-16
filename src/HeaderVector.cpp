@@ -21,6 +21,9 @@
 
 #include <StringConverter.h>
 
+#include <cctype>
+#include <exception>
+
 // =============================================================================
 // -- Other member functions ---------------------------------------------------
 // =============================================================================
@@ -56,8 +59,13 @@ std::string HeaderVector::getStringFieldParameter(std::string_view header,
 int HeaderVector::getIntFieldParameter(std::string_view header,
 		std::string_view parameter) const {
 	const std::string val = getStringFieldParameter(header, parameter);
-	if (val.empty()) {
+	if (val.empty() || !std::isdigit(static_cast<unsigned char>(val[0]))) {
 		return -1;
 	}
-	return std::isdigit(val[0]) ? std::stoi(val) : -1;
+	// A value that is too big is not usable, that must not stop the request
+	try {
+		return std::stoi(val);
+	} catch (const std::exception &) {
+		return -1;
+	}
 }

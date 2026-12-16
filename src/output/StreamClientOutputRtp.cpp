@@ -22,8 +22,6 @@
 #include <cctype>
 #include <cerrno>
 
-#include <arpa/inet.h>
-
 extern const char* const satpi_version;
 
 namespace output {
@@ -32,15 +30,6 @@ namespace {
 
 /// The highest TTL that a client may ask for a multicast stream (SAT>IP uses 5)
 constexpr int MAX_MULTICAST_TTL = 15;
-
-/// Is this an IPv4 multicast address (224.0.0.0 - 239.255.255.255)?
-bool isMulticastAddress(const std::string &address) {
-	in_addr addr;
-	if (::inet_pton(AF_INET, address.c_str(), &addr) != 1) {
-		return false;
-	}
-	return (ntohl(addr.s_addr) & 0xF0000000u) == 0xE0000000u;
-}
 
 /// Convert a port of the 'Transport' header, the default is used when it is not a usable port
 int toPort(const std::string &text, const int defaultPort) {
@@ -137,9 +126,9 @@ bool StreamClientOutputRtp::doProcessStreamingRequest(const SocketClient& client
 		ports = headers.getStringFieldParameter("Transport", "port");
 		const std::string dest = headers.getStringFieldParameter("Transport", "destination");
 		if (!dest.empty()) {
-			// A multicast stream may only go to a multicast address. Without this check a client
-			// could let SatPI send the stream to any other address (and port).
-			if (isMulticastAddress(dest)) {
+			// A multicast stream may only go to a multicast address. A request with another
+			// address is refused before (HttpcServer), this is only to be sure.
+			if (SocketAttr::isMulticastAddress(dest)) {
 				_ipAddressOfStream = dest;
 			} else {
 				SI_LOG_ERROR("Frontend: @#1, Destination @#2 of the multicast stream is not a multicast address, ignoring it",

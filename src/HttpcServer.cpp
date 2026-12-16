@@ -158,7 +158,15 @@ void HttpcServer::processStreamingRequest(SocketClient &client) {
 
 	// Save clients seq number
 	const std::string fieldCSeq = headers.getFieldParameter("CSeq");
-	const int cseq = fieldCSeq.empty() ? 0 : std::stoi(fieldCSeq);
+	int cseq = 0;
+	if (!fieldCSeq.empty()) {
+		try {
+			cseq = std::stoi(fieldCSeq);
+		} catch (...) {
+			// Not a usable number
+			cseq = 0;
+		}
+	}
 	// Save sessionID and StreamID
 	const std::string sessionID = headers.getFieldParameter("Session");
 	const StreamID streamID = params.getIntParameter("stream");
@@ -177,6 +185,15 @@ void HttpcServer::processStreamingRequest(SocketClient &client) {
 		httpcReply = StringConverter::stringFormat(RTSP_OPTIONS_OK, satpi_version, cseq);
 	} else if (sessionID.empty() && method == "DESCRIBE") {
 		methodDescribe("", cseq, feIndex, httpcReply);
+	} else if (method != "TEARDOWN" && !isTransportAllowed(client)) {
+		// Refuse this before a stream (and so a frontend) is reserved for it. This is for every
+		// request that is processed (a SETUP, but also a PLAY can have a 'Transport' header),
+		// only a TEARDOWN is always allowed, so a client can always end its session.
+		SI_LOG_ERROR("@#1 Client @#2: The destination of the multicast stream is not a multicast address, refused",
+			client.getProtocolString(), client.getIPAddressOfSocket());
+		static const std::string content("Out-of-Range: destination\r\n");
+		getHtmlBodyWithContent(httpcReply, HTML_FORBIDDEN, "", CONTENT_TYPE_TEXT, content.size(), cseq);
+		httpcReply += content;
 	} else {
 		const auto [stream, streamClient] = _streamManager.findStreamAndClientFor(client);
 		if (stream != nullptr) {
@@ -232,6 +249,27 @@ void HttpcServer::processStreamingRequest(SocketClient &client) {
 	if (!client.sendData(httpcReply.data(), httpcReply.size(), MSG_NOSIGNAL)) {
 		SI_LOG_ERROR("Send Streaming reply failed");
 	}
+}
+
+bool HttpcServer::isTransportAllowed(const SocketClient &client) const {
+	if (client.getMethod() == "GET") {
+		// HTTP with a multicast stream, format: multicast=IP_ADDR,RTP_PORT,RTCP_PORT,TTL
+		const std::string multicast = client.getTransportParameters().getParameter("multicast");
+		if (!multicast.empty()) {
+			const StringVector multiParam = StringConverter::split(multicast, ",");
+			return !multiParam.empty() && SocketAttr::isMulticastAddress(multiParam[0]);
+		}
+	}
+	// RTSP: every request in a session is processed with its 'Transport' header
+	HeaderVector headers = client.getHeaders();
+	const std::string transport = headers.getFieldParameter("Transport");
+	if (transport.find("multicast") != std::string::npos) {
+		// The SAT>IP specification has no 'destination' in a SETUP request (the server chooses the
+		// address), so none is fine. SatPI also takes one of the client, but only a multicast one.
+		const std::string dest = headers.getStringFieldParameter("Transport", "destination");
+		return dest.empty() || SocketAttr::isMulticastAddress(dest);
+	}
+	return true;
 }
 
 std::string HttpcServer::getRtspAddress() const {
