@@ -220,6 +220,7 @@ class StreamClient : public base::XMLSupport {
 		FeID _feID;
 		bool _streamActive;
 		SocketClient *_socketClient;
+		unsigned int _socketGeneration;
 		SessionTimeoutCheck _sessionTimeoutCheck;
 		std::string _ipAddressOfStream;
 		std::time_t _watchdog;

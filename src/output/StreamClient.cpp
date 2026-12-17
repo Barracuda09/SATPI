@@ -38,6 +38,7 @@ StreamClient::StreamClient(FeID feID) :
 		_feID(feID),
 		_streamActive(false),
 		_socketClient(nullptr),
+		_socketGeneration(0),
 		_sessionTimeoutCheck(SessionTimeoutCheck::WATCHDOG),
 		_ipAddressOfStream("0.0.0.0"),
 		_watchdog(0),
@@ -154,7 +155,9 @@ bool StreamClient::sessionTimeout() const {
 		case SessionTimeoutCheck::WATCHDOG:
 			return ((_watchdog != 0) && (_watchdog < std::time(nullptr)));
 		case SessionTimeoutCheck::FILE_DESCRIPTOR:
-			return (_socketClient == nullptr) ? false : (_socketClient->getFD() == -1);
+			// The client is gone when its socket is closed, or when it is an other connection now
+			return (_socketClient == nullptr) ? false :
+				(_socketClient->getFD() == -1 || _socketClient->getGeneration() != _socketGeneration);
 		default:
 			return false;
 	};
@@ -163,6 +166,7 @@ bool StreamClient::sessionTimeout() const {
 void StreamClient::setSocketClient(SocketClient &socket) {
 	base::MutexLock lock(_mutex);
 	_socketClient = &socket;
+	_socketGeneration = socket.getGeneration();
 }
 
 std::string StreamClient::getSetupMethodReply(const StreamID UNUSED(streamID)) {
@@ -349,12 +353,16 @@ std::pair<PacketPtr, int> StreamClient::getSDES() const {
 
 bool StreamClient::sendHttpData(const void *buf, std::size_t len, int flags) {
 //	base::MutexLock lock(_mutex);
-	return (_socketClient == nullptr) ? false : _socketClient->sendData(buf, len, flags);
+	SocketClient * const socket = _socketClient;
+	return (socket != nullptr && socket->getFD() != -1 && socket->getGeneration() == _socketGeneration) ?
+		socket->sendData(buf, len, flags) : false;
 }
 
 bool StreamClient::writeHttpData(const struct iovec *iov, int iovcnt) {
 //	base::MutexLock lock(_mutex);
-	return (_socketClient == nullptr) ? false : _socketClient->writeData(iov, iovcnt);
+	SocketClient * const socket = _socketClient;
+	return (socket != nullptr && socket->getFD() != -1 && socket->getGeneration() == _socketGeneration) ?
+		socket->writeData(iov, iovcnt) : false;
 }
 
 int StreamClient::getHttpSocketPort() const {

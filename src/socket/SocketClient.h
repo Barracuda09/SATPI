@@ -36,7 +36,8 @@ class SocketClient :
 	public:
 
 		SocketClient() :
-			_protocolString("None") {}
+			_protocolString("None"),
+			_generation(0) {}
 
 		virtual ~SocketClient() = default;
 
@@ -49,6 +50,16 @@ class SocketClient :
 		virtual void closeFD() final {
 			SocketAttr::closeFD();
 			_msg.clear();
+			// The next connection gets this SocketClient, and often also the same file descriptor.
+			// So the generation tells an other (new) connection, see getGeneration().
+			__atomic_add_fetch(&_generation, 1u, __ATOMIC_SEQ_CST);
+		}
+
+		/// The number of times that this SocketClient is closed. A stream that sends its data to this
+		/// client remembers it, and may only send when it is still the same, else the connection is
+		/// closed (and maybe an other client is in this SocketClient now).
+		unsigned int getGeneration() const {
+			return __atomic_load_n(&_generation, __ATOMIC_SEQ_CST);
 		}
 
 		// =========================================================================
@@ -209,6 +220,7 @@ class SocketClient :
 
 		mutable std::string _msg;
 		std::string _protocolString;
+		unsigned int _generation;
 };
 
 #endif
