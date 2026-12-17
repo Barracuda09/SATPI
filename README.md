@@ -149,6 +149,17 @@ Build
 
     `make clean`<br/>
 
+- To look for memory errors, build with AddressSanitizer and UndefinedBehaviorSanitizer (on a
+  PC, not for the box, it creates `satpi-asan`) and send malformed requests to it:
+
+    `make asan`<br/>
+    `mkdir -p /tmp/satpi-data`<br/>
+    `ASAN_OPTIONS=allow_user_segv_handler=0 ./satpi-asan --http-path ./web --app-data-path /tmp/satpi-data --no-daemon --rtsp-port 8554`<br/>
+    `python3 scripts/test-malformed.py --rtsp-port 8554`<br/>
+
+  See the top of `scripts/test-malformed.py` for the options, like `--ts` that also sends
+  malformed TS data (PAT, PMT, SDT, NIT) over the streamer input.
+
 - If you like to try OSCam with DVBAPI, use:
 
     `make debug LIBDVBCSA=yes`<br/>

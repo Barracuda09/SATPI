@@ -22,6 +22,10 @@
 # --no-settings, and --ts (also send malformed TS data: PAT, PMT, SDT, NIT, CAT and EIT tables,
 # to the multicast group that a streamer session reads; --ts-count N datagrams, --seed N to
 # repeat a run. The data that caused a stop is saved in ts-fuzz-<seed>.hex).
+# With --oscam the script is a fake OSCam server: it sets the OSCam settings of SatPI to this
+# machine (--oscam-ip, the address that SatPI can reach, --oscam-port) and sends malformed
+# DVB-API messages. SatPI has to be built with LIBDVBCSA=yes. This replaces the OSCam server
+# of SatPI for a moment, the settings are restored at the end.
 #
 # Notes:
 # - The tests use the virtual 'streamer' input (no tuner), some also a dvbc/dvbt/dvbs2 request.
@@ -401,6 +405,201 @@ def ts_fuzz(satpi, args):
 	return result
 
 
+# --- Malformed DVB-API messages of a fake OSCam server
+
+DVBAPI_SERVER_INFO = 0xFFFF0002
+DVBAPI_ECM_INFO = 0xFFFF0003
+DVBAPI_DMX_SET_FILTER = 0x403C6F2B
+DVBAPI_DMX_STOP = 0x00006F2A
+DVBAPI_CA_SET_DESCR = 0x40106F86
+DVBAPI_CA_SET_PID = 0x40086F87
+
+
+def msg_server_info(name=b'Fake OSCam'):
+	return struct.pack('>IHB', DVBAPI_SERVER_INFO, 2, len(name)) + name
+
+
+def msg_dmx_set_filter(adapter, demux=0, filter_number=0, pid=0x100):
+	# 9 + 16 (filter) + 16 (mask) + 24 = 65 bytes
+	return (struct.pack('>IBBBH', DVBAPI_DMX_SET_FILTER, adapter, demux, filter_number, pid)
+		+ bytes(range(16)) + b'\xff' * 16 + bytes(24))
+
+
+def msg_dmx_stop(adapter, demux=0, filter_number=0, pid=0x100):
+	return struct.pack('>IBBBH', DVBAPI_DMX_STOP, adapter, demux, filter_number, pid)
+
+
+def msg_ca_set_descr(adapter, index, parity):
+	return struct.pack('>IBII', DVBAPI_CA_SET_DESCR, adapter, index, parity) + bytes(range(8))
+
+
+def msg_ca_set_pid(adapter):
+	return struct.pack('>IB', DVBAPI_CA_SET_PID, adapter) + bytes(8)
+
+
+def msg_ecm_info(adapter, texts=(b'Card', b'Reader', b'Source', b'Protocol'), hops=1):
+	data = struct.pack('>IBHHHII', DVBAPI_ECM_INFO, adapter, 1, 0x0604, 0x100, 0, 123)
+	for text in texts:
+		data += bytes([len(text)]) + text
+	return data + bytes([hops])
+
+
+def oscam_cases(rng):
+	"""A list of (name, pieces). A piece is bytes, or (bytes, seconds to wait after it)."""
+	cases = []
+
+	def add(name, *pieces):
+		cases.append((name, pieces))
+
+	# Every adapter: the tuners, the virtual inputs (that have nothing to decrypt) and adapters that
+	# do not exist
+	for adapter in (0, 1, 7, 8, 9, 10, 11, 12, 13, 50, 127, 128, 200, 255):
+		add('every message for adapter %d' % adapter, msg_dmx_set_filter(adapter), msg_dmx_stop(adapter),
+			msg_ca_set_descr(adapter, 0, 0), msg_ecm_info(adapter), msg_ca_set_pid(adapter))
+	# The parity is the index of an array of two
+	for parity in (0, 1, 2, 3, 0xFF, 0x100, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFE, 0xFFFFFFFF):
+		add('CA_SET_DESCR with parity %#x' % parity, msg_ca_set_descr(0, 0, parity),
+			msg_ca_set_descr(9, 1, parity), msg_ca_set_descr(10, 0x80000000, parity))
+	# The PID of a filter (an index of the PID table)
+	for pid in (0, 1, 0x1FFF, 0x2000, 0xFFFF):
+		add('DMX_SET_FILTER with PID %#x' % pid, msg_dmx_set_filter(0, pid=pid), msg_dmx_set_filter(9, pid=pid))
+	add('demux and filter numbers', msg_dmx_set_filter(0, 24, 14), msg_dmx_set_filter(0, 25, 15),
+		msg_dmx_set_filter(0, 255, 255), msg_dmx_stop(0, 255, 255))
+	# Texts of the maximum length, and empty texts
+	add('ECM_INFO with texts of 255 bytes', msg_ecm_info(0, texts=(b'x' * 255,) * 4))
+	add('ECM_INFO with empty texts', msg_ecm_info(0, texts=(b'',) * 4))
+	add('SERVER_INFO with a name of 255 bytes', msg_server_info(b'n' * 255))
+	add('SERVER_INFO without a name', msg_server_info(b''))
+	# It is a stream: messages in pieces, together, and a message that is not complete
+	whole = msg_dmx_set_filter(0) + msg_ca_set_descr(0, 0, 1) + msg_ecm_info(0) + msg_dmx_stop(0)
+	add('messages in pieces of one byte', *[(whole[i:i + 1], 0.001) for i in range(len(whole))])
+	add('messages in pieces of 7 bytes', *[(whole[i:i + 7], 0.005) for i in range(0, len(whole), 7)])
+	add('four messages in one send', whole)
+	for name, message in (('DMX_SET_FILTER', msg_dmx_set_filter(0)), ('CA_SET_DESCR', msg_ca_set_descr(0, 0, 0)),
+			('ECM_INFO', msg_ecm_info(0)), ('SERVER_INFO', msg_server_info())):
+		for cut in (1, 3, 4, 6, 8, len(message) - 1):
+			if 0 < cut < len(message):
+				add('%s, the rest comes later (%d of %d bytes)' % (name, cut, len(message)),
+					(message[:cut], 0.3), message[cut:])
+	# Data that is not a message
+	add('an unknown command with data', struct.pack('>I', 0x12345678) + rnd_bytes(rng, 100), msg_dmx_stop(0))
+	add('only zero bytes', bytes(300))
+	add('only 0xFF bytes', b'\xff' * 5000)
+	add('random bytes', rnd_bytes(rng, 3000))
+	add('three bytes', b'\x40\x3c\x6f')
+	for index in range(5):
+		add('a known command, then random bytes (%d)' % index,
+			msg_dmx_set_filter(0) + rnd_bytes(rng, rng.randint(1, 200)))
+	# Many messages
+	add('2000 messages', b''.join(msg_dmx_set_filter(0, filter_number=i % 15) for i in range(2000)))
+	return cases
+
+
+def local_ip_for(host):
+	"""The address of this machine that is used to reach the host"""
+	sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+	try:
+		sock.connect((host, 9))
+		return sock.getsockname()[0]
+	finally:
+		sock.close()
+
+
+def oscam_values(xml):
+	"""The OSCam settings of the settings, to show them"""
+	values = {}
+	for tag in ('OSCamIP', 'OSCamPORT', 'OSCamEnabled'):
+		for element in ET.fromstring(xml).iter(tag):
+			for value in element.iter('value'):
+				values[tag] = value.text
+	return values
+
+
+def set_oscam_settings(xml, ip, port, enabled):
+	"""The settings with the OSCam server, port and enabled. Returns (how many are found, xml)"""
+	root = ET.fromstring(xml)
+	found = 0
+	for tag, text in (('OSCamIP', ip), ('OSCamPORT', str(port)), ('OSCamEnabled', 'true' if enabled else 'false')):
+		for element in root.iter(tag):
+			for value in element.iter('value'):
+				value.text = text
+				found += 1
+	return found, ET.tostring(root, encoding='unicode', short_empty_elements=False)
+
+
+def oscam_fuzz(satpi, args):
+	"""Be an OSCam server for SatPI, and send it malformed DVB-API messages"""
+	seed = args.seed if args.seed is not None else int(time.time())
+	print('OSCam: seed %d (repeat with --seed %d)' % (seed, seed))
+	rng = random.Random(seed)
+	original = satpi.fetch_settings()
+	ip = args.oscam_ip or local_ip_for(satpi.host)
+	found, modified = set_oscam_settings(original, ip, args.oscam_port, True)
+	if found != 3:
+		print('OSCam: the settings have no OSCam elements, SatPI is built without LIBDVBCSA, skipped')
+		return None
+	print('OSCam: the settings of SatPI are %s now, they are set to %s:%d during the test and put back at the end'
+		% (oscam_values(original), ip, args.oscam_port))
+
+	server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+	server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+	server.bind(('', args.oscam_port))
+	server.listen(1)
+	connection = [None]
+
+	def connect(seconds):
+		"""Wait until SatPI connects, it tries again every few seconds"""
+		if connection[0] is not None:
+			connection[0].close()
+			connection[0] = None
+		server.settimeout(seconds)
+		try:
+			connection[0], _ = server.accept()
+		except socket.timeout:
+			return False
+		connection[0].settimeout(5)
+		try:
+			connection[0].recv(4096)
+		except socket.timeout:
+			pass
+		connection[0].sendall(msg_server_info())
+		time.sleep(0.5)
+		return True
+
+	try:
+		if satpi.post('/SatPI.xml', modified) != 204:
+			return 'the OSCam settings could not be set'
+		if not connect(20):
+			return ('SatPI did not connect to %s:%d within 20 seconds. Is SatPI built with LIBDVBCSA=yes, '
+				'can it reach this machine (--oscam-ip), and does a firewall allow port %d?'
+				% (ip, args.oscam_port, args.oscam_port))
+		for name, pieces in oscam_cases(rng):
+			try:
+				for piece in pieces:
+					data, pause = piece if isinstance(piece, tuple) else (piece, 0)
+					connection[0].sendall(data)
+					if pause:
+						time.sleep(pause)
+			except OSError:
+				# SatPI closed the connection, it connects again when it is still running
+				if satpi.alive() and not connect(20):
+					return 'SatPI closed the connection during: %s, and did not connect again' % name
+			time.sleep(0.2)
+			if not satpi.alive():
+				return 'SatPI does not answer anymore after: %s (%s)' % (name, satpi.error)
+		return None
+	finally:
+		if connection[0] is not None:
+			connection[0].close()
+		server.close()
+		code = satpi.post('/SatPI.xml', original)
+		if code == 204:
+			print('OSCam: the settings of SatPI are put back')
+		else:
+			print('OSCam: WARNING, the settings could not be put back (answer %d). Set them yourself on the '
+				'Configure page (OSCam): %s' % (code, oscam_values(original)))
+
+
 def build_tests(satpi, args):
 	"""A list of (name, function). A function returns a text when the test failed. SatPI that
 	does not answer anymore after a test is also a failure."""
@@ -589,6 +788,10 @@ def build_tests(satpi, args):
 		add('TS data: malformed tables over the streamer (%d datagrams)' % args.ts_count,
 			lambda: ts_fuzz(satpi, args))
 
+	# --- Malformed DVB-API messages of a fake OSCam server, only with --oscam
+	if args.oscam:
+		add('OSCam: malformed DVB-API messages of a fake server', lambda: oscam_fuzz(satpi, args))
+
 	return tests
 
 
@@ -604,6 +807,9 @@ def main():
 	parser.add_argument('--ts', action='store_true', help='also send malformed TS data (tables)')
 	parser.add_argument('--ts-count', type=int, default=3000, help='number of UDP datagrams for --ts')
 	parser.add_argument('--seed', type=int, default=None, help='seed of the random TS data, to repeat a run')
+	parser.add_argument('--oscam', action='store_true', help='also be a fake OSCam server that sends malformed messages')
+	parser.add_argument('--oscam-ip', default='', help='the address of this machine for SatPI (default: found)')
+	parser.add_argument('--oscam-port', type=int, default=15111, help='the port of the fake OSCam server')
 	args = parser.parse_args()
 
 	satpi = Satpi(args.host, args.http_port, args.rtsp_port, args.iface)
@@ -611,6 +817,17 @@ def main():
 		print('SatPI does not answer on %s' % satpi.url('/SatPI.xml'))
 		print('Reason: %s' % satpi.error)
 		print('Nothing is sent, so this is not caused by the tests. Is SatPI running?')
+		return 2
+
+	# SatPI can be restarting (a RESTART just before this), then it answers for a moment and is
+	# gone again. Start when it has answered three times in a row (for at most 30 seconds).
+	stable = 0
+	deadline = time.time() + 30
+	while stable < 3 and time.time() < deadline:
+		stable = stable + 1 if satpi.alive() else 0
+		time.sleep(1)
+	if stable < 3:
+		print('SatPI does not answer steadily on %s (%s), not started' % (satpi.url('/SatPI.xml'), satpi.error))
 		return 2
 
 	failed = 0
