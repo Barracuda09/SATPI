@@ -30,14 +30,17 @@
 # Notes:
 # - The tests use the virtual 'streamer' input (no tuner), some also a dvbc/dvbt/dvbs2 request.
 #   On a box with tuners such a request occupies a tuner for a moment.
-# - One RTSP test starts a multicast stream, that stays until a TEARDOWN: restart SatPI
-#   after the run (curl -X POST -H 'X-Requested-With: SatPI' http://IP:8875/RESTART).
+# - A request that starts a stream with the streamer is repeated when the answer is 503 (the
+#   streamer is used by one client at a time, and is free about a second after it is gone), and
+#   an RTSP session that is set up is ended with a TEARDOWN. So the tests reach the code that
+#   they are for, and a run takes a few minutes.
 # - The test of the settings posts the settings back with every number input set to a
 #   wrong value, and restores the settings at the end.
 # - Never use this on a SatPI that you do not own.
 
 import argparse
 import random
+import re
 import socket
 import struct
 import sys
@@ -151,6 +154,37 @@ class Satpi:
 	def rtsp(self, method, uri, headers):
 		lines = ['%s %s RTSP/1.0' % (method, uri)] + headers
 		return self.tcp(self.rtsp_port, ('\r\n'.join(lines) + '\r\n\r\n').encode('latin-1'))
+
+	def stream_get(self, path, extra='', tries=4):
+		"""A GET that starts a stream with the streamer. The streamer is used by one client at
+		a time, and is free again about a second after that client is gone. So an answer 503 is
+		repeated, else the request never reaches the code that is tested."""
+		reply = b''
+		for _ in range(tries):
+			reply = self.get(path, extra)
+			if status(reply) != 503:
+				break
+			time.sleep(1.5)
+		return reply
+
+	def rtsp_setup(self, uri, headers, tries=4):
+		"""A SETUP (repeated on a 503, like stream_get), and a TEARDOWN when it worked. A session
+		lasts 60 seconds (a multicast session even longer), so the next test would get a 503."""
+		reply = b''
+		for _ in range(tries):
+			reply = self.rtsp('SETUP', uri, headers)
+			if status(reply) != 503:
+				break
+			time.sleep(1.5)
+		if status(reply) == 200:
+			session = re.search(rb'Session:\s*(\d+)', reply)
+			stream = re.search(rb'com\.ses\.streamID:\s*(\d+)', reply)
+			if session:
+				self.rtsp('TEARDOWN', 'rtsp://%s:%d/stream=%s' % (self.host, self.rtsp_port,
+					stream.group(1).decode() if stream else '1'),
+					['CSeq: 2', 'Session: ' + session.group(1).decode()])
+				time.sleep(1.5)
+		return reply
 
 	def post(self, path, body, header=True):
 		"""POST like the Web-GUI does, returns the status code"""
@@ -340,10 +374,16 @@ def ts_fuzz(satpi, args):
 	print('TS data: seed %d (repeat with --seed %d)' % (seed, seed))
 	rng = random.Random(seed)
 
-	# A streamer session that reads the group. The stream is read in a thread.
-	sock = socket.create_connection((satpi.host, satpi.http_port), timeout=5)
-	sock.sendall(('GET /?%s HTTP/1.1\r\nHost: x\r\n\r\n' % STREAMER).encode())
-	first = sock.recv(4096)
+	# A streamer session that reads the group. The stream is read in a thread. The streamer can
+	# still be used by a session of an earlier test (503), then try again.
+	for _ in range(5):
+		sock = socket.create_connection((satpi.host, satpi.http_port), timeout=5)
+		sock.sendall(('GET /?%s HTTP/1.1\r\nHost: x\r\n\r\n' % STREAMER).encode())
+		first = sock.recv(4096)
+		if status(first) != 503:
+			break
+		sock.close()
+		time.sleep(2.0)
 	if status(first) != 200:
 		sock.close()
 		return 'the streamer session did not start (status %d), is the streamer input free?' % status(first)
@@ -647,14 +687,15 @@ def build_tests(satpi, args):
 	# --- HTTP: the parameters of a stream
 	for pids in ('100000', '-1', '8192', '8193', '99999999999', 'abc', '0,1,100000,-1,abc,2300',
 			',,,', '-', '1e3'):
-		add('HTTP pids=%s' % pids, lambda p=pids: satpi.get('/?%s&pids=%s' % (STREAMER, p)))
+		add('HTTP pids=%s' % pids, lambda p=pids: satpi.stream_get('/?%s&pids=%s' % (STREAMER, p)))
 	for query in ('freq=1e999&msys=dvbc', 'freq=99999999999&msys=dvbc',
 			'freq=402&sr=99999999999&msys=dvbc&mtype=256qam', 'freq=402&bw=1e9&msys=dvbt',
 			'src=99999999999&freq=11000&msys=dvbs2', 'fe=99999999999&msys=dvbc&freq=402',
 			'stream=99999999999', 'plp=99999999999&isi=99999999999&msys=dvbt2&freq=402',
 			'msys=streamer&uri=%22udp@239.1.1.1:abc%22',
 			'msys=streamer&uri=%22udp@239.1.1.1:99999999999%22', 'msys=streamer&uri=%22udp@%22'):
-		add('HTTP ?%s' % query, lambda q=query: satpi.get('/?' + q))
+		add('HTTP ?%s' % query, lambda q=query:
+			(satpi.stream_get if 'msys=streamer' in q else satpi.get)('/?' + q))
 
 	def multicast_get():
 		code = status(satpi.get('/?%s&multicast=192.168.1.250,5004,5005,5' % STREAMER))
@@ -672,9 +713,9 @@ def build_tests(satpi, args):
 		['CSeq: 1', 'Session: 99999999999']))
 	add('RTSP TEARDOWN unknown session', lambda: satpi.rtsp('TEARDOWN', 'rtsp://x/stream=99999999999',
 		['CSeq: 1', 'Session: abc']))
-	add('RTSP SETUP client_port 99999999999', lambda: satpi.rtsp('SETUP', base,
+	add('RTSP SETUP client_port 99999999999', lambda: satpi.rtsp_setup(base,
 		['CSeq: 1', 'Transport: RTP/AVP;unicast;client_port=99999999999-5']))
-	add('RTSP SETUP client_port 0', lambda: satpi.rtsp('SETUP', base,
+	add('RTSP SETUP client_port 0', lambda: satpi.rtsp_setup(base,
 		['CSeq: 1', 'Transport: RTP/AVP;unicast;client_port=0-0']))
 
 	def bad_destination():
@@ -684,7 +725,7 @@ def build_tests(satpi, args):
 			return 'multicast to a unicast address: expected 403, got %d' % code
 	add('RTSP SETUP multicast to a unicast address', bad_destination)
 
-	add('RTSP SETUP multicast ttl 99999999999 (leaves a session)', lambda: satpi.rtsp('SETUP', base,
+	add('RTSP SETUP multicast ttl 99999999999', lambda: satpi.rtsp_setup(base,
 		['CSeq: 1', 'Transport: RTP/AVP;multicast;destination=239.1.1.1;port=5004-5005;ttl=99999999999']))
 
 	# --- SSDP
@@ -856,8 +897,6 @@ def main():
 			break
 
 	print('\n%s' % ('All tests passed' if failed == 0 else '%d test(s) failed' % failed))
-	print('Restart SatPI now (one test leaves a multicast session):')
-	print("  curl -X POST -H 'X-Requested-With: SatPI' %s" % satpi.url('/RESTART'))
 	return 1 if failed else 0
 
 

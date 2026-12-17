@@ -103,6 +103,14 @@ else
   LDFLAGS    += -rdynamic
 endif
 
+# Optional: simulate two frontends without a DVB device (see Frontend.cpp), to run SatPI on a PC
+# and test the paths that need a frontend, like the decryption keys of OSCam. It can be
+# used with every build, for example 'make asan LIBDVBCSA=yes SIMU=yes' (do a 'make clean' first).
+ifeq "$(SIMU)" "yes"
+  CFLAGS     += -DSIMU
+  CFLAGS_OPT += -DSIMU
+endif
+
 # Optional: Link Time Optimization (inlining across source files) and removal of unused
 # code/data. Use: 'make LTO=yes' (do a 'make clean' when switching). Needs a recent
 # compiler (use GCC 8 or newer), is not meant for the 'debug' builds.
@@ -326,6 +334,7 @@ help:
 	@echo " - Make production version with DVBAPI  :  make speed LIBDVBCSA=yes"
 	@echo " - Make production version with LTO     :  make LIBDVBCSA=yes LTO=yes"
 	@echo " - Make version with sanitizers         :  make asan  (a PC, creates satpi-asan)"
+	@echo "   with OSCam and 2 simulated frontends :  make asan LIBDVBCSA=yes SIMU=yes"
 	@echo "   run it with                          :  ASAN_OPTIONS=allow_user_segv_handler=0 ./satpi-asan ..."
 	@echo " - Make PlantUML graph                  :  make plantuml"
 	@echo " - Make Doxygen docmumentation          :  make docu"
