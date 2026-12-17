@@ -33,6 +33,10 @@ namespace decrypt::dvbapi {
 // =============================================================================
 
 void Keys::set(const unsigned char* cw, unsigned int parity, int UNUSED(index), const bool icamEnabled) {
+	// The parity is the index of an array of two, and it comes from OSCam
+	if (parity > 1) {
+		return;
+	}
 	dvbcsa_bs_key_s* k = dvbcsa_bs_key_alloc();
 	const unsigned char icamECM = (_icam[parity].size() > 0) ? _icam[parity].back() : 0;
 	if (icamEnabled) {
@@ -47,6 +51,9 @@ void Keys::set(const unsigned char* cw, unsigned int parity, int UNUSED(index), 
 }
 
 void Keys::setICAM(const unsigned char ecm, unsigned int parity) {
+	if (parity > 1) {
+		return;
+	}
 	_icam[parity].push(ecm);
 	while (_icam[parity].size() > 1) {
 		_icam[parity].pop();
@@ -54,6 +61,9 @@ void Keys::setICAM(const unsigned char ecm, unsigned int parity) {
 }
 
 const dvbcsa_bs_key_s* Keys::get(unsigned int parity) const {
+	if (parity > 1) {
+		return nullptr;
+	}
 	if (!_key[parity].empty()) {
 		const KeyTuple tup = _key[parity].back();
 //		const long duration = base::TimeCounter::getTicks() - pair.first;

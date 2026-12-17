@@ -72,6 +72,49 @@ namespace decrypt::dvbapi {
 	#define LIST_ADD                0x04 // append 'ADD' CAPMT object to the current list, and start working with the updated list
 	#define LIST_UPDATE             0x05 // replace entry in the list with 'UPDATE' CAPMT object, and start working with the updated list
 
+	namespace {
+
+		/// The length of the message that is at the start of 'buf'. The data comes from the OSCam
+		/// server, and it is a stream: a message can be split over more reads, and a read can have
+		/// more messages. So never look at a byte before it is known that it is there.
+		/// @retval 0 more data is needed to know the length
+		/// @retval -1 this is not a message that we know, so we do not know where the next one starts
+		std::ptrdiff_t messageLength(const unsigned char *buf, const std::size_t size) {
+			if (size < 4) {
+				return 0;
+			}
+			const uint32_t cmd = (static_cast<uint32_t>(buf[0]) << 24) | (static_cast<uint32_t>(buf[1]) << 16) |
+				(static_cast<uint32_t>(buf[2]) << 8) | buf[3];
+			switch (cmd) {
+				case DVBAPI_SERVER_INFO:
+					// command (4), protocol version (2), length of the name (1) and the name
+					return (size < 7) ? 0 : 7 + buf[6];
+				case DVBAPI_DMX_SET_FILTER:
+					return 65;
+				case DVBAPI_DMX_STOP:
+					return 9;
+				case DVBAPI_CA_SET_DESCR:
+					return 21;
+				case DVBAPI_CA_SET_PID:
+					return 13;
+				case DVBAPI_ECM_INFO: {
+					// 19 bytes, four texts that start with their length, and the hops (1 byte)
+					std::size_t pos = 19;
+					for (int i = 0; i < 4; ++i) {
+						if (size <= pos) {
+							return 0;
+						}
+						pos += 1 + buf[pos];
+					}
+					return static_cast<std::ptrdiff_t>(pos + 1);
+				}
+				default:
+					return -1;
+			}
+		}
+
+	}
+
 	Client::Client(StreamManager &streamManager) :
 		ThreadBase("DvbApiClient"),
 		XMLSupport(),
@@ -381,6 +424,9 @@ namespace decrypt::dvbapi {
 		// set time to try to connect
 		std::time_t retryTime = std::time(nullptr) + 2;
 
+		// The data of the server that is received, but not handled yet (a message that is not complete)
+		std::string pending;
+
 		while (running()) {
 			// try to connect to server
 			if (!_connected) {
@@ -391,6 +437,7 @@ namespace decrypt::dvbapi {
 					const std::time_t currTime = std::time(nullptr);
 					if (retryTime < currTime) {
 						if (initClientSocket(_client, _serverIPAddr, _serverPort)) {
+							pending.clear();
 							sendClientInfo();
 							pfd[0].fd = _client.getFD();
 						} else {
@@ -404,14 +451,31 @@ namespace decrypt::dvbapi {
 			const int pollRet = poll(pfd, 1, 500);
 			if (pollRet > 0) {
 				if (pfd[0].revents != 0) {
-					char tmpData[2048];
-					auto i = 0;
-					const ssize_t size = _client.recvDatafrom(tmpData, sizeof(tmpData) - 1, MSG_DONTWAIT);
-					const unsigned char* buf = reinterpret_cast<unsigned char *>(&tmpData);
-					if (size > 0) {
+					unsigned char tmpData[2048];
+					const ssize_t received = _client.recvDatafrom(tmpData, sizeof(tmpData), MSG_DONTWAIT);
+					if (received > 0) {
+						// Only a complete message is handled, the rest waits for the next data
+						pending.append(reinterpret_cast<const char *>(tmpData), received);
+						const unsigned char* buf = reinterpret_cast<const unsigned char *>(pending.data());
+						const std::ptrdiff_t size = pending.size();
+						std::ptrdiff_t i = 0;
 						while (i < size) {
+							const std::ptrdiff_t length = messageLength(&buf[i], size - i);
+							if (length < 0) {
+								// Not a message that we know, so we do not know where the next one starts
+								SI_LOG_BIN_DEBUG(&buf[i], size - i, "Frontend: x, Receive unexpected data");
+								i = size;
+								break;
+							}
+							if (length == 0 || size - i < length) {
+								// More data is needed
+								break;
+							}
+							// Where the next message starts, also when a message is not used
+							const std::ptrdiff_t next = i + length;
 							// get command
-							const uint32_t cmd = (buf[i + 0] << 24) | (buf[i + 1] << 16) | (buf[i + 2] << 8) | buf[i + 3];
+							const uint32_t cmd = (static_cast<uint32_t>(buf[i + 0]) << 24) | (static_cast<uint32_t>(buf[i + 1]) << 16) |
+								(static_cast<uint32_t>(buf[i + 2]) << 8) | buf[i + 3];
 //							SI_LOG_DEBUG("Frontend: @#1, Receive data total size @#2 - cmd: @#3", buf[i + 4] - _adapterOffset, size, HEX2(cmd));
 
 							switch (cmd) {
@@ -435,6 +499,10 @@ namespace decrypt::dvbapi {
 //										SI_LOG_BIN_DEBUG(&buf[i], 65, "Frontend: @#1, DVBAPI_DMX_SET_FILTER", adapter);
 
 										const input::dvb::SpFrontendDecryptInterface frontend = _streamManager.getFrontendDecryptInterface(adapter);
+										if (!frontend) {
+											SI_LOG_ERROR("Frontend: x, OSCam asks for a filter of adapter @#1, that is not a frontend", adapter);
+											break;
+										}
 										frontend->startOSCamFilterData(pid, demux, filter, filterData, filterMask);
 
 										// Goto next cmd
@@ -448,6 +516,10 @@ namespace decrypt::dvbapi {
 										const int pid     = (buf[i + 7] << 8) | buf[i + 8];
 
 										const input::dvb::SpFrontendDecryptInterface frontend = _streamManager.getFrontendDecryptInterface(adapter);
+										if (!frontend) {
+											SI_LOG_ERROR("Frontend: x, OSCam stops a filter of adapter @#1, that is not a frontend", adapter);
+											break;
+										}
 										frontend->stopOSCamFilterData(pid, demux, filter);
 
 										// Goto next cmd
@@ -457,12 +529,22 @@ namespace decrypt::dvbapi {
 								case DVBAPI_CA_SET_DESCR: {
 										const int adapter =  buf[i + 4] - _adapterOffset;
 										const int index   = (buf[i + 5] << 24) | (buf[i +  6] << 16) | (buf[i +  7] << 8) | buf[i +  8];
-										const int parity  = (buf[i + 9] << 24) | (buf[i + 10] << 16) | (buf[i + 11] << 8) | buf[i + 12];
+										const uint32_t parity = (static_cast<uint32_t>(buf[i +  9]) << 24) | (static_cast<uint32_t>(buf[i + 10]) << 16) |
+											(static_cast<uint32_t>(buf[i + 11]) << 8) | buf[i + 12];
 										unsigned char cw[9];
 										memcpy(cw, &buf[i + 13], 8);
 										cw[8] = 0;
 
 										const input::dvb::SpFrontendDecryptInterface frontend = _streamManager.getFrontendDecryptInterface(adapter);
+										// The parity is the index of an array of two
+										if (!frontend || parity > 1) {
+											if (!frontend) {
+												SI_LOG_ERROR("Frontend: x, OSCam sends a CW for adapter @#1, that is not a frontend, ignoring it", adapter);
+											} else {
+												SI_LOG_ERROR("Frontend: x, OSCam sends a CW for adapter @#1 with parity @#2, ignoring it", adapter, parity);
+											}
+											break;
+										}
 										frontend->setKey(cw, parity, index);
 										SI_LOG_DEBUG("Frontend: @#1, Received @#2(@#3) CW: @#4 @#5 @#6 @#7 @#8 @#9 @#10 @#11  index: @#12",
 											frontend->getFeID(), (parity == 0) ? "even" : "odd", HEX2(parity),
@@ -505,6 +587,10 @@ namespace decrypt::dvbapi {
 										++i;
 
 										const input::dvb::SpFrontendDecryptInterface frontend = _streamManager.getFrontendDecryptInterface(adapter);
+										if (!frontend) {
+											SI_LOG_ERROR("Frontend: x, OSCam sends ECM info for adapter @#1, that is not a frontend", adapter);
+											break;
+										}
 										frontend->setECMInfo(pid, serviceID, caID, provID, emcTime,
 														  cardSystem, readerName, sourceName, protocolName, hops);
 										SI_LOG_DEBUG("Frontend: @#1, Receive ECM Info System: @#2  Reader: @#3  Source: @#4  Protocol: @#5  ECM Time: @#6",
@@ -512,13 +598,17 @@ namespace decrypt::dvbapi {
 										break;
 									}
 								default:
-									SI_LOG_BIN_DEBUG(buf, size, "Frontend: x, Receive unexpected data");
-									i = size;
+									// Can not happen: messageLength() only gives a length for the messages above
 									break;
 							}
+							// Next message (also when the message was not used or ignored)
+							i = next;
 						}
+						// Only the data that is not handled stays
+						pending.erase(0, i);
 					} else {
 						// connection closed, try to reconnect
+						pending.clear();
 						SI_LOG_INFO("Connection lost with @#1", _serverName);
 						_serverName = "Not connected";
 						_client.closeFD();

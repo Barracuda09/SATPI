@@ -245,7 +245,13 @@ std::string StreamManager::getSDPMediaLevelString(const FeIndex feIndex) const {
 
 #ifdef LIBDVBCSA
 input::dvb::SpFrontendDecryptInterface StreamManager::getFrontendDecryptInterface(const FeIndex feIndex) {
-	return _streamVector[feIndex.getID()]->getFrontendDecryptInterface();
+	// The index can come from OSCam, so it is checked. A device that is not a DVB frontend
+	// (and an index outside of the list) has no interface.
+	const int index = feIndex.getID();
+	if (index < 0 || static_cast<std::size_t>(index) >= _streamVector.size()) {
+		return nullptr;
+	}
+	return _streamVector[index]->getFrontendDecryptInterface();
 }
 #endif
 
