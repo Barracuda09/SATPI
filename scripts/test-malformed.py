@@ -26,6 +26,8 @@
 # machine (--oscam-ip, the address that SatPI can reach, --oscam-port) and sends malformed
 # DVB-API messages. SatPI has to be built with LIBDVBCSA=yes. This replaces the OSCam server
 # of SatPI for a moment, the settings are restored at the end.
+# With --stop the script ends with a STOP (POST /STOP, like the Web-GUI) and waits until SatPI is
+# gone. A sanitizer build then writes its final report (leaks), scripts/test-asan.sh uses this.
 #
 # Notes:
 # - The tests use the virtual 'streamer' input (no tuner), some also a dvbc/dvbt/dvbs2 request.
@@ -221,6 +223,21 @@ class Satpi:
 			return error.code
 		except Exception:
 			return 0
+
+	def stop(self, wait=20):
+		"""Stop SatPI (POST /STOP with the header) and wait until it does not answer anymore.
+		Returns an error text, or '' when SatPI is gone."""
+		code = self.post('/STOP', '')
+		if code != 204:
+			return 'the answer to the STOP was %d, expected 204' % code
+		deadline = time.time() + wait
+		while time.time() < deadline:
+			time.sleep(0.5)
+			try:
+				socket.create_connection((self.host, self.http_port), timeout=1).close()
+			except OSError:
+				return ''
+		return 'SatPI still answers %d seconds after the STOP' % wait
 
 	def ssdp(self, message):
 		sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
@@ -869,6 +886,7 @@ def main():
 	parser.add_argument('--ts', action='store_true', help='also send malformed TS data (tables)')
 	parser.add_argument('--ts-count', type=int, default=3000, help='number of UDP datagrams for --ts')
 	parser.add_argument('--seed', type=int, default=None, help='seed of the random TS data, to repeat a run')
+	parser.add_argument('--stop', action='store_true', help='end with a STOP and wait until SatPI is gone')
 	parser.add_argument('--oscam', action='store_true', help='also be a fake OSCam server that sends malformed messages')
 	parser.add_argument('--oscam-ip', default='', help='the address of this machine for SatPI (default: found)')
 	parser.add_argument('--oscam-port', type=int, default=15111, help='the port of the fake OSCam server')
@@ -896,6 +914,8 @@ def main():
 	version = satpi.version()
 	if version:
 		print('Testing SatPI %s at %s' % (version, satpi.url('/')))
+		if not args.no_ssdp or args.ts:
+			print('Multicast data (SSDP, TS) is sent from %s' % (args.iface or 'the default network card'))
 	else:
 		print('Warning: the version of SatPI is not known (no appdata/appversion in SatPI.xml)')
 		version = 'unknown version'
@@ -930,6 +950,12 @@ def main():
 			else:
 				print('SatPI is not running anymore, stopping here (%s)' % satpi.error)
 			break
+
+	if args.stop and satpi.alive():
+		error = satpi.stop()
+		print('%-60s %s' % ('STOP', 'FAIL: ' + error if error else 'ok (SatPI is stopped)'))
+		if error:
+			failed += 1
 
 	print('\n%s (SatPI %s)' % ('All tests passed' if failed == 0 else '%d test(s) failed' % failed, version))
 	return 1 if failed else 0

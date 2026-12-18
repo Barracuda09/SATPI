@@ -60,7 +60,13 @@ and are not treated as vulnerabilities:
 ## Testing
 
 Before a release, SatPI is tested with a build with AddressSanitizer and
-UndefinedBehaviorSanitizer (`make asan`) and the script `scripts/test-malformed.py`, that
-sends malformed requests, messages and settings (and with `--ts` malformed TS data). If you
-find a request that stops SatPI, or a report of the sanitizers, please report it as described
-above.
+UndefinedBehaviorSanitizer (`make asan LIBDVBCSA=yes SIMU=yes`) and the script
+`scripts/test-malformed.py`, that sends malformed requests, messages and settings (and with
+`--ts` malformed TS data, and with `--oscam` malformed DVB-API messages of a fake OSCam
+server). The script `scripts/test-asan.sh` does all of this in one run: it builds, starts
+SatPI, runs the tests, ends SatPI with a STOP and searches the logs for reports of the
+sanitizers, for a thread that did not stop in time and for an exception that was not handled.
+A release is made only when it ends with `RESULT: OK`.
+
+If you find a request that stops SatPI, or a report of the sanitizers, please report it as
+described above.

@@ -150,15 +150,23 @@ Build
     `make clean`<br/>
 
 - To look for memory errors, build with AddressSanitizer and UndefinedBehaviorSanitizer (on a
-  PC, not for the box, it creates `satpi-asan`) and send malformed requests to it:
+  PC, not for the box, it creates `satpi-asan`) and send malformed requests to it. This does
+  everything: it builds, starts `satpi-asan` (with 2 simulated tuners, so it needs no hardware),
+  runs the tests with malformed HTTP, RTSP, TS data and DVB-API messages, ends SatPI with a STOP
+  and searches the logs for reports of the sanitizers and for threads that did not stop:
 
-    `make asan`<br/>
-    `mkdir -p /tmp/satpi-data`<br/>
-    `ASAN_OPTIONS=allow_user_segv_handler=0 ./satpi-asan --http-path ./web --app-data-path /tmp/satpi-data --no-daemon --rtsp-port 8554`<br/>
-    `python3 scripts/test-malformed.py --rtsp-port 8554`<br/>
+    `scripts/test-asan.sh --build`<br/>
 
-  See the top of `scripts/test-malformed.py` for the options, like `--ts` that also sends
-  malformed TS data (PAT, PMT, SDT, NIT) over the streamer input.
+  It ends with `RESULT: OK` or `RESULT: FAILED`, and shows the directory (below `/tmp`) with the
+  logs. Without `--build` it uses the `satpi-asan` that is already built. Options that you add
+  are passed to `scripts/test-malformed.py` as well, in addition to the standard ones (see the
+  top of that script, for example `--seed N` to repeat a run). Use `--no-ts` or `--no-oscam`
+  to leave out the malformed TS data or the fake OSCam server, `--with-settings` to also
+  test the settings (wrong numbers in every number input), and `--with-ssdp` to also send
+  malformed SSDP messages (multicast, sent from `127.0.0.1` so they stay on this machine;
+  without this option nothing is sent to the network). To test a SatPI on a box, use
+  `scripts/test-malformed.py` itself, with `--host`. The script shows the version of the SatPI
+  that it tests. Never use it on a SatPI that you do not own.
 
 - If you like to try OSCam with DVBAPI, use:
 
