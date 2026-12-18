@@ -232,6 +232,16 @@ namespace {
 			"\t--no-ssdp                     do NOT advertise server\r\n", prog_name);
 	}
 
+	// The number of a command line option. The whole text has to be a number between
+	// 'min' and 'max', else false is returned and 'value' is not changed.
+	bool optionNumber(const char *text, int &value, const int min, const int max) {
+		const std::string number(text);
+		if (number.find_first_not_of("0123456789") != std::string::npos) {
+			return false;
+		}
+		return StringConverter::toInt(number, value, min, max);
+	}
+
 	void setupSignals() {
 		signal(SIGSEGV, child_handler);
 		signal(SIGKILL, child_handler);
@@ -277,8 +287,7 @@ int main(int argc, char *argv[]) {
 			} else if (strcmp(argv[i], "--childpipe") == 0) {
 				if (i + 1 < argc) {
 					++i;
-					params.numberOfChildPIPE = std::stoi(argv[i]);
-					if (params.numberOfChildPIPE < 0 || params.numberOfChildPIPE > 25) {
+					if (!optionNumber(argv[i], params.numberOfChildPIPE, 0, 25)) {
 						printUsage(argv[0]);
 						return EXIT_FAILURE;
 					}
@@ -315,12 +324,12 @@ int main(int argc, char *argv[]) {
 			} else if (strcmp(argv[i], "--http-port") == 0) {
 				if (i + 1 < argc) {
 					++i;
-					params.httpPort = std::stoi(argv[i]);
-					if (params.httpPort < Properties::HTTP_PORT_MIN ||
-					    params.httpPort > Properties::TCP_PORT_MAX) {
+					int port = 0;
+					if (!optionNumber(argv[i], port, Properties::HTTP_PORT_MIN, Properties::TCP_PORT_MAX)) {
 						printUsage(argv[0]);
 						return EXIT_FAILURE;
 					}
+					params.httpPort = port;
 				} else {
 					printUsage(argv[0]);
 					return EXIT_FAILURE;
@@ -328,12 +337,12 @@ int main(int argc, char *argv[]) {
 			} else if (strcmp(argv[i], "--rtsp-port") == 0) {
 				if (i + 1 < argc) {
 					++i;
-					params.rtspPort = std::stoi(argv[i]);
-					if (params.rtspPort < Properties::RTSP_PORT_MIN ||
-					    params.rtspPort > Properties::TCP_PORT_MAX) {
+					int port = 0;
+					if (!optionNumber(argv[i], port, Properties::RTSP_PORT_MIN, Properties::TCP_PORT_MAX)) {
 						printUsage(argv[0]);
 						return EXIT_FAILURE;
 					}
+					params.rtspPort = port;
 				} else {
 					printUsage(argv[0]);
 					return EXIT_FAILURE;
@@ -349,8 +358,7 @@ int main(int argc, char *argv[]) {
 			} else if (strcmp(argv[i], "--ssdp-ttl") == 0) {
 				if (i + 1 < argc) {
 					++i;
-					params.ssdpTTL = std::stoi(argv[i]);
-					if (params.ssdpTTL < 1 || params.ssdpTTL > 15) {
+					if (!optionNumber(argv[i], params.ssdpTTL, 1, 15)) {
 						printUsage(argv[0]);
 						return EXIT_FAILURE;
 					}
