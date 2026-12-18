@@ -66,14 +66,21 @@ bool Thread::startThread() {
 		_state = State::Starting;
 		return true;
 	}
+	// There is no thread, so there is nothing to stop, cancel or join
+	_thread = 0;
 	return false;
 }
 
 void Thread::stopThread() {
-	if (_state == State::Unknown) {
+	// No thread (never started, or already stopped and joined): nothing to do. Without this check
+	// a second stop waited for a thread that is gone, and then cancelled it.
+	if (_thread == 0 || _state == State::Unknown) {
 		return;
 	}
-	_state = State::Stopping;
+	// A thread that stopped by itself is already 'Stopped', keep that
+	if (_state != State::Stopped) {
+		_state = State::Stopping;
+	}
 	size_t timeout = 0;
 	while (_state != State::Stopped) {
 		std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -96,25 +103,31 @@ void Thread::restartThread() {
 }
 
 void Thread::terminateThread() {
-	if (_state != State::Unknown) {
+	if (_thread != 0) {
 		stopThread();
 		joinThread();
 	}
 }
 
 void Thread::cancelThread() {
-	if (_state == State::Unknown) {
+	if (_thread == 0 || _state == State::Unknown) {
 		return;
 	}
 	pthread_cancel(_thread);
+	// A cancelled thread is not joined (as before), forget it so it is never cancelled or joined again
+	_thread = 0;
 	_state = State::Unknown;
 }
 
 void Thread::joinThread() {
-	if (_state == State::Unknown) {
+	// A thread can only be joined once (a second join is undefined, and the sanitizer reports it).
+	// Forget the thread after the join, so a second stop or terminate does nothing.
+	if (_thread == 0) {
 		return;
 	}
 	(void) pthread_join(_thread, nullptr);
+	_thread = 0;
+	_state = State::Unknown;
 }
 
 void Thread::setAffinity(int UNUSED(cpu)) {
@@ -175,17 +188,24 @@ void Thread::threadEntryBase() {
 	try {
 		for (;;) {
 			switch (_state) {
-				case State::Starting:
-					_state = State::Started;
+				case State::Starting: {
+					// Only when it is still 'Starting': a stop that came in between (stopThread) must
+					// not be overwritten, else the thread does not stop and stopThread waits for the timeout
+					State expected = State::Starting;
+					_state.compare_exchange_strong(expected, State::Started);
 					break;
+				}
 				case State::Started:
 					if (!_threadExecuteFunction()) {
 						_state = State::Stopping;
 					}
 					break;
-				case State::Pausing:
-					_state = State::Paused;
+				case State::Pausing: {
+					// Same as above: do not overwrite a stop that came in between
+					State expected = State::Pausing;
+					_state.compare_exchange_strong(expected, State::Paused);
 					break;
+				}
 				case State::Paused:
 					// Do nothing here, just wait
 					std::this_thread::sleep_for(std::chrono::milliseconds(150));

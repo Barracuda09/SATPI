@@ -67,7 +67,14 @@ int ThreadBase::getNumberOfProcessorsOnHost() {
 bool ThreadBase::startThread() {
 	_run = true;
 	_exit = false;
-	return (pthread_create(&_thread, nullptr, threadEntryFunc, this) == 0);
+	if (pthread_create(&_thread, nullptr, threadEntryFunc, this) != 0) {
+		// There is no thread, so there is nothing to cancel or to join
+		_thread = 0;
+		_run = false;
+		_exit = true;
+		return false;
+	}
+	return true;
 }
 
 void ThreadBase::stopThread() {
@@ -89,11 +96,19 @@ void ThreadBase::stopThread() {
 void ThreadBase::cancelThread() {
 	SI_LOG_DEBUG("@#1: Cancel Thread", _name);
 	_exit = true;
-	pthread_cancel(_thread);
+	if (_thread != 0) {
+		pthread_cancel(_thread);
+	}
 }
 
 void ThreadBase::joinThread() {
-	(void) pthread_join(_thread, nullptr);
+	// A thread can only be joined once. stopThread() joins it too, so terminateThread() joined
+	// it twice, which is undefined and is reported by the sanitizer. Forget the thread after
+	// the join, so joining again does nothing.
+	if (_thread != 0) {
+		(void) pthread_join(_thread, nullptr);
+		_thread = 0;
+	}
 }
 
 void ThreadBase::setAffinity(int cpu) {
