@@ -39,6 +39,7 @@
 # - Never use this on a SatPI that you do not own.
 
 import argparse
+import http.client
 import random
 import re
 import socket
@@ -107,6 +108,8 @@ class Satpi:
 		self.rtsp_port = rtsp_port
 		self.iface = iface
 		self.error = ''
+		# True when the last check got something else than a HTTP reply (SatPI is running then)
+		self.garbage = False
 
 	def url(self, path):
 		return 'http://%s:%d%s' % (self.host, self.http_port, path)
@@ -115,10 +118,28 @@ class Satpi:
 		with urllib.request.urlopen(self.url('/SatPI.xml'), timeout=10) as response:
 			return response.read().decode()
 
+	def version(self):
+		"""The version of SatPI (the same text as the Web-GUI shows), or '' when it is not known"""
+		try:
+			root = ET.fromstring(self.fetch_settings())
+			element = root.find('appdata/appversion')
+			if element is not None and element.text:
+				return element.text.strip()
+		except Exception:
+			pass
+		return ''
+
 	def alive(self):
+		self.garbage = False
 		try:
 			with urllib.request.urlopen(self.url('/SatPI.xml'), timeout=5) as response:
 				return response.status == 200
+		except http.client.BadStatusLine as exception:
+			# SatPI did answer, but with data in front of the HTTP reply (for example the TS data
+			# of a stream that went on to the next connection)
+			self.garbage = True
+			self.error = repr(exception)
+			return False
 		except Exception as exception:
 			# Keep the reason, so it can be shown
 			self.error = repr(exception)
@@ -871,6 +892,15 @@ def main():
 		print('SatPI does not answer steadily on %s (%s), not started' % (satpi.url('/SatPI.xml'), satpi.error))
 		return 2
 
+	# Show which version is tested (a copy of this output then always tells it)
+	version = satpi.version()
+	if version:
+		print('Testing SatPI %s at %s' % (version, satpi.url('/')))
+	else:
+		print('Warning: the version of SatPI is not known (no appdata/appversion in SatPI.xml)')
+		version = 'unknown version'
+	print('')
+
 	failed = 0
 	for name, function in build_tests(satpi, args):
 		note = ''
@@ -884,6 +914,8 @@ def main():
 		stopped = not satpi.alive()
 		if isinstance(error, str):
 			result = 'FAIL: ' + error
+		elif stopped and satpi.garbage:
+			result = 'FAIL: SatPI answers with other data in front of the HTTP reply (TS data of a stream?)'
 		elif stopped:
 			result = 'FAIL: SatPI does not answer anymore'
 		else:
@@ -893,10 +925,13 @@ def main():
 		print('%-60s %s%s' % (name, result, note))
 		sys.stdout.flush()
 		if stopped:
-			print('SatPI is not running anymore, stopping here (%s)' % satpi.error)
+			if satpi.garbage:
+				print('SatPI is still running, but its answer does not start with a HTTP reply, stopping here (%s)' % satpi.error[:200])
+			else:
+				print('SatPI is not running anymore, stopping here (%s)' % satpi.error)
 			break
 
-	print('\n%s' % ('All tests passed' if failed == 0 else '%d test(s) failed' % failed))
+	print('\n%s (SatPI %s)' % ('All tests passed' if failed == 0 else '%d test(s) failed' % failed, version))
 	return 1 if failed else 0
 
 
