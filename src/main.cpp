@@ -413,7 +413,8 @@ int main(int argc, char *argv[]) {
 			while (!exitApp && !restartApp) {
 				std::this_thread::sleep_for(std::chrono::milliseconds(150));
 				restartApp = satpi.restartApplication();
-				exitApp = satpi.exitApplication();
+				// keep 'exitApp' when it is set by a signal
+				exitApp = exitApp || satpi.exitApplication();
 			}
 		} catch (...) {
 			SI_LOG_ERROR("Main: Caught an Exception");
