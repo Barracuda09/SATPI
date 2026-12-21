@@ -65,6 +65,7 @@ const std::string HttpcServer::HTML_NOT_FOUND           = "404 Not Found";
 const std::string HttpcServer::HTML_FORBIDDEN           = "403 Forbidden";
 const std::string HttpcServer::HTML_MOVED_PERMA         = "301 Moved Permanently";
 const std::string HttpcServer::HTML_REQUEST_TIMEOUT     = "408 Request Timeout";
+const std::string HttpcServer::HTML_SESSION_NOT_FOUND   = "454 Session Not Found";
 const std::string HttpcServer::HTML_SERVICE_UNAVAILABLE = "503 Service Unavailable";
 
 //const std::string HttpcServer::CONTENT_TYPE_XML         = "application/xml; charset=UTF-8";
@@ -241,6 +242,9 @@ void HttpcServer::processStreamingRequest(SocketClient &client) {
 				// method not supported
 				SI_LOG_ERROR("@#1: Method not allowed: @#2", method, client.getRawMessage());
 			}
+		} else if (!sessionID.empty()) {
+			// the session is gone, for example after a timeout, so the client can make a new one
+			getHtmlBodyNoContent(httpcReply, HTML_SESSION_NOT_FOUND, "", CONTENT_TYPE_TEXT, cseq);
 		} else {
 			// something wrong here... send 503 error with 'No-More: frontends'
 			static const std::string content("No-More: frontends\r\n");
