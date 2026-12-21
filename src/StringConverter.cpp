@@ -212,13 +212,13 @@ std::string StringConverter::getPercentDecoding(const std::string &msg) {
 		if ( n + 2 > decoded.size()) {
 			break;
 		}
-		const char c1 = decoded[n];
-		const char c2 = decoded[n + 1];
-		if (std::isdigit(c1) && (std::isdigit(c2) || std::isalpha(c2))) {
-			// It was ex. %2F -> decode it to ASCII '/'
+		const unsigned char c1 = decoded[n];
+		const unsigned char c2 = decoded[n + 1];
+		if (std::isxdigit(c1) && std::isxdigit(c2)) {
+			// It was ex. %2F -> decode it to ASCII '/' (or %C3%A9 to the UTF-8 bytes of 'é')
 			const std::string sub = decoded.substr(n, 2);
 			decoded.replace(n - 1, 3, 1, static_cast<char>(std::stoi(sub, 0 , 16)));
-		} else if (c1 == '%' && std::isdigit(c2)) {
+		} else if (c1 == '%' && std::isxdigit(c2)) {
 			// It was ex. %%2F -> remove first % (so double percent decoded)
 			decoded.erase(n - 1, 1);
 			n += 2;
