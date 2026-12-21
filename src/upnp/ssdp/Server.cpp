@@ -234,6 +234,14 @@ void Server::checkReply(
 				} else if (st == "upnp:rootdevice") {
 					sendRootDeviceDiscoverResponse(
 						udpMultiSend, si_other, ipAddress, (userAgent.size() > 2) ? userAgent[2] : "Unkown");
+				} else if (st == "ssdp:all") {
+					SI_LOG_INFO("Client @#1 [@#2]: searches for all devices, sending replies back",
+						ipAddress, (userAgent.size() > 2) ? userAgent[2] : "Unkown");
+					sendDiscoverResponse(udpMultiSend, "upnp:rootdevice", si_other);
+					sendDiscoverResponse(udpMultiSend, "uuid:" + uuid, si_other);
+					sendDiscoverResponse(udpMultiSend, "urn:ses-com:device:SatIPServer:1", si_other);
+				} else if (st == "uuid:" + uuid) {
+					sendDiscoverResponse(udpMultiSend, st, si_other);
 				}
 			}
 		}
@@ -344,17 +352,21 @@ void Server::sendDiscoverResponse(
 			"LOCATION: @#2\r\n" \
 			"SERVER: Linux/1.0 UPnP/1.1 @#3\r\n" \
 			"ST: @#4\r\n" \
-			"USN: uuid:@#5::urn:ses-com:device:SatIPServer:1\r\n" \
+			"USN: @#5\r\n" \
 			"BOOTID.UPNP.ORG: @#6\r\n" \
 			"CONFIGID.UPNP.ORG: 0\r\n" \
 			"\r\n";
+
+	// the USN has the same search target, only the UUID itself has nothing after it
+	const std::string usn = (searchTarget.compare(0, 5, "uuid:") == 0) ? searchTarget :
+		"uuid:" + _properties.getUUID() + "::" + searchTarget;
 
 	const std::string msg = StringConverter::stringFormat(UPNP_M_SEARCH_OK,
 		_announceTimeSec,
 		_location,
 		_properties.getUPnPVersion(),
 		searchTarget,
-		_properties.getUUID(),
+		usn,
 		_bootID);
 
 	if (::sendto(udpMultiSend.getFD(), msg.data(), msg.size(), 0,
