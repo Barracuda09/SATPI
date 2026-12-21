@@ -169,6 +169,7 @@ namespace {
 				}
 				free(file_list[i]);
 			}
+			free(file_list);
 		}
 	#endif
 	}
