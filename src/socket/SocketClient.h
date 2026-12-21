@@ -202,6 +202,17 @@ class SocketClient :
 			return std::string();
 		}
 
+		/// Get the protocol version specified in this HTTP message, for example 1.0
+		std::string getProtocolVersion() const {
+			std::string::size_type nextline = 0;
+			const std::string line = StringConverter::getline(_msg, nextline, "\r\n");
+			const std::string::size_type begin = line.find_last_of("/");
+			if (begin != std::string::npos) {
+				return line.substr(begin + 1);
+			}
+			return std::string();
+		}
+
 		/// Set protocol string
 		/// @param protocol specifies the protocol this client is using
 		void setProtocol(const std::string &protocol) {

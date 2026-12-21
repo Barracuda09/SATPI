@@ -110,6 +110,9 @@ class Server :
 		///
 		void sendAnnounce(SocketClient& udpMultiSend);
 
+		/// Get the time in seconds that an announcement stays valid
+		std::size_t getMaxAge() const;
+
 		///
 		bool sendByeBye(SocketClient& udpMultiSend, unsigned int bootId,
 			std::string_view uuid);

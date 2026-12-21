@@ -64,7 +64,8 @@ const std::string HttpcServer::HTML_RESET_CONTENT       = "205 Reset Content";
 const std::string HttpcServer::HTML_NOT_FOUND           = "404 Not Found";
 const std::string HttpcServer::HTML_FORBIDDEN           = "403 Forbidden";
 const std::string HttpcServer::HTML_MOVED_PERMA         = "301 Moved Permanently";
-const std::string HttpcServer::HTML_REQUEST_TIMEOUT     = "408 Request Timeout";
+const std::string HttpcServer::HTML_INTERNAL_ERROR      = "500 Internal Server Error";
+const std::string HttpcServer::HTML_SESSION_NOT_FOUND   = "454 Session Not Found";
 const std::string HttpcServer::HTML_SERVICE_UNAVAILABLE = "503 Service Unavailable";
 
 //const std::string HttpcServer::CONTENT_TYPE_XML         = "application/xml; charset=UTF-8";
@@ -167,8 +168,39 @@ void HttpcServer::processStreamingRequest(SocketClient &client) {
 	const auto [feIndex, feID] = _streamManager.findFrontendIDWithStreamID(streamID);
 
 	const std::string method = client.getMethod();
+	const bool supported = method == "OPTIONS" || method == "DESCRIBE" || method == "SETUP" ||
+		method == "PLAY" || method == "TEARDOWN";
+	const bool rtsp = getProtocolString() == "RTSP";
+	const std::string require = headers.getFieldParameter("Require");
+	const std::string accept = headers.getFieldParameter("Accept");
+	static const char* RTSP_ERROR =
+		"RTSP/1.0 @#1\r\n" \
+		"Server: satpi/@#2\r\n" \
+		"CSeq: @#3\r\n" \
+		"@#4" \
+		"\r\n";
 	std::string httpcReply;
-	if (sessionID.empty() && method == "OPTIONS") {
+	if (rtsp && client.getProtocolVersion() != "1.0") {
+		SI_LOG_ERROR("@#1: RTSP version not supported: @#2", method, client.getRawMessage());
+		httpcReply = StringConverter::stringFormat(RTSP_ERROR, "505 RTSP Version Not Supported",
+			satpi_version, cseq, "");
+	} else if (rtsp && !require.empty()) {
+		SI_LOG_ERROR("@#1: Option not supported: @#2", method, client.getRawMessage());
+		httpcReply = StringConverter::stringFormat(RTSP_ERROR, "551 Option Not Supported",
+			satpi_version, cseq, "Unsupported: " + require + "\r\n");
+	} else if (rtsp && !supported) {
+		SI_LOG_ERROR("@#1: Method not implemented: @#2", method, client.getRawMessage());
+		httpcReply = StringConverter::stringFormat(RTSP_ERROR, "501 Not Implemented",
+			satpi_version, cseq, "Public: OPTIONS, DESCRIBE, SETUP, PLAY, TEARDOWN\r\n");
+	} else if (rtsp && method == "DESCRIBE" && !accept.empty() &&
+			accept.find("application/sdp") == std::string::npos &&
+			accept.find("application/*") == std::string::npos &&
+			accept.find("*/*") == std::string::npos) {
+		// DESCRIBE only has a SDP reply
+		SI_LOG_ERROR("@#1: Not acceptable: @#2", method, client.getRawMessage());
+		httpcReply = StringConverter::stringFormat(RTSP_ERROR, "406 Not Acceptable",
+			satpi_version, cseq, "");
+	} else if (sessionID.empty() && method == "OPTIONS") {
 		static const char* RTSP_OPTIONS_OK =
 			"RTSP/1.0 200 OK\r\n" \
 			"Server: satpi/@#1\r\n" \
@@ -207,16 +239,16 @@ void HttpcServer::processStreamingRequest(SocketClient &client) {
 				httpcReply = streamClient->getSetupMethodReply(stream->getStreamID());
 
 				if (!stream->update(streamClient)) {
-					// something wrong here... send 408 error
-					getHtmlBodyNoContent(httpcReply, HTML_REQUEST_TIMEOUT, "", CONTENT_TYPE_VIDEO, cseq);
+					// the frontend could not be opened or tuned, send 500 error
+					getHtmlBodyNoContent(httpcReply, HTML_INTERNAL_ERROR, "", CONTENT_TYPE_VIDEO, cseq);
 					stream->teardown(streamClient);
 				}
 			} else if (method == "PLAY") {
 				httpcReply = streamClient->getPlayMethodReply(stream->getStreamID(), getRtspAddress());
 
 				if (!stream->update(streamClient)) {
-					// something wrong here... send 408 error
-					getHtmlBodyNoContent(httpcReply, HTML_REQUEST_TIMEOUT, "", CONTENT_TYPE_VIDEO, cseq);
+					// the frontend could not be opened or tuned, send 500 error
+					getHtmlBodyNoContent(httpcReply, HTML_INTERNAL_ERROR, "", CONTENT_TYPE_VIDEO, cseq);
 					stream->teardown(streamClient);
 				}
 			} else if (method == "TEARDOWN") {
@@ -230,6 +262,9 @@ void HttpcServer::processStreamingRequest(SocketClient &client) {
 				// method not supported
 				SI_LOG_ERROR("@#1: Method not allowed: @#2", method, client.getRawMessage());
 			}
+		} else if (!sessionID.empty()) {
+			// the session is gone, for example after a timeout, so the client can make a new one
+			getHtmlBodyNoContent(httpcReply, HTML_SESSION_NOT_FOUND, "", CONTENT_TYPE_TEXT, cseq);
 		} else {
 			// something wrong here... send 503 error with 'No-More: frontends'
 			static const std::string content("No-More: frontends\r\n");

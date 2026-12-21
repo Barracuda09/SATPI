@@ -25,6 +25,7 @@
 #include <Log.h>
 #include <Utils.h>
 
+#include <algorithm>
 #include <chrono>
 #include <climits>
 #include <thread>
@@ -234,6 +235,14 @@ void Server::checkReply(
 				} else if (st == "upnp:rootdevice") {
 					sendRootDeviceDiscoverResponse(
 						udpMultiSend, si_other, ipAddress, (userAgent.size() > 2) ? userAgent[2] : "Unkown");
+				} else if (st == "ssdp:all") {
+					SI_LOG_INFO("Client @#1 [@#2]: searches for all devices, sending replies back",
+						ipAddress, (userAgent.size() > 2) ? userAgent[2] : "Unkown");
+					sendDiscoverResponse(udpMultiSend, "upnp:rootdevice", si_other);
+					sendDiscoverResponse(udpMultiSend, "uuid:" + uuid, si_other);
+					sendDiscoverResponse(udpMultiSend, "urn:ses-com:device:SatIPServer:1", si_other);
+				} else if (st == "uuid:" + uuid) {
+					sendDiscoverResponse(udpMultiSend, st, si_other);
 				}
 			}
 		}
@@ -293,7 +302,7 @@ void Server::sendGiveUpDeviceID(
 			"\r\n";
 
 	const std::string msg = StringConverter::stringFormat(UPNP_M_SEARCH_OK,
-		_announceTimeSec,
+		getMaxAge(),
 		_location,
 		_properties.getUPnPVersion(),
 		_properties.getUUID(),
@@ -344,23 +353,32 @@ void Server::sendDiscoverResponse(
 			"LOCATION: @#2\r\n" \
 			"SERVER: Linux/1.0 UPnP/1.1 @#3\r\n" \
 			"ST: @#4\r\n" \
-			"USN: uuid:@#5::urn:ses-com:device:SatIPServer:1\r\n" \
+			"USN: @#5\r\n" \
 			"BOOTID.UPNP.ORG: @#6\r\n" \
 			"CONFIGID.UPNP.ORG: 0\r\n" \
 			"\r\n";
 
+	// the USN has the same search target, only the UUID itself has nothing after it
+	const std::string usn = (searchTarget.compare(0, 5, "uuid:") == 0) ? searchTarget :
+		"uuid:" + _properties.getUUID() + "::" + searchTarget;
+
 	const std::string msg = StringConverter::stringFormat(UPNP_M_SEARCH_OK,
-		_announceTimeSec,
+		getMaxAge(),
 		_location,
 		_properties.getUPnPVersion(),
 		searchTarget,
-		_properties.getUUID(),
+		usn,
 		_bootID);
 
 	if (::sendto(udpMultiSend.getFD(), msg.data(), msg.size(), 0,
 		reinterpret_cast<sockaddr *>(&si_other), sizeof(si_other)) == -1) {
 		SI_LOG_PERROR("send");
 	}
+}
+
+std::size_t Server::getMaxAge() const {
+	// the announcements have to be sent at least twice within this time
+	return std::max<std::size_t>(1800, 2 * _announceTimeSec + 1);
 }
 
 void Server::sendAnnounce(SocketClient& udpMultiSend) {
@@ -379,7 +397,7 @@ void Server::sendAnnounce(SocketClient& udpMultiSend) {
 			"DEVICEID.SES.COM: @#6\r\n" \
 			"\r\n";
 	const std::string msgRoot = StringConverter::stringFormat(UPNP_ROOTDEVICE,
-		_announceTimeSec,
+		getMaxAge(),
 		_location,
 		_properties.getUPnPVersion(),
 		_properties.getUUID(),
@@ -406,7 +424,7 @@ void Server::sendAnnounce(SocketClient& udpMultiSend) {
 			"DEVICEID.SES.COM: @#6\r\n" \
 			"\r\n";
 	const std::string msgAlive = StringConverter::stringFormat(UPNP_ALIVE,
-		_announceTimeSec,
+		getMaxAge(),
 		_location,
 		_properties.getUUID(),
 		_properties.getUPnPVersion(),
@@ -433,7 +451,7 @@ void Server::sendAnnounce(SocketClient& udpMultiSend) {
 			"DEVICEID.SES.COM: @#6\r\n" \
 			"\r\n";
 	const std::string msgDevice = StringConverter::stringFormat(UPNP_DEVICE,
-		_announceTimeSec,
+		getMaxAge(),
 		_location,
 		_properties.getUPnPVersion(),
 		_properties.getUUID(),

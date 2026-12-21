@@ -49,7 +49,8 @@ class HttpcServer :
 		static const std::string HTML_NOT_FOUND;
 		static const std::string HTML_FORBIDDEN;
 		static const std::string HTML_MOVED_PERMA;
-		static const std::string HTML_REQUEST_TIMEOUT;
+		static const std::string HTML_INTERNAL_ERROR;
+		static const std::string HTML_SESSION_NOT_FOUND;
 		static const std::string HTML_SERVICE_UNAVAILABLE;
 
 		static const std::string CONTENT_TYPE_CSS;

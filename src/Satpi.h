@@ -50,7 +50,7 @@ class SatPI :
 			unsigned int rtspPort = 0;
 			int numberOfChildPIPE = 0;
 			bool enableUnsecureFrontends = false;
-			int ssdpTTL = 1;
+			int ssdpTTL = 2;
 		};
 
 		// =====================================================================
