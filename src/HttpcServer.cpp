@@ -170,16 +170,36 @@ void HttpcServer::processStreamingRequest(SocketClient &client) {
 	const std::string method = client.getMethod();
 	const bool supported = method == "OPTIONS" || method == "DESCRIBE" || method == "SETUP" ||
 		method == "PLAY" || method == "TEARDOWN";
+	const bool rtsp = getProtocolString() == "RTSP";
+	const std::string require = headers.getFieldParameter("Require");
+	const std::string accept = headers.getFieldParameter("Accept");
+	static const char* RTSP_ERROR =
+		"RTSP/1.0 @#1\r\n" \
+		"Server: satpi/@#2\r\n" \
+		"CSeq: @#3\r\n" \
+		"@#4" \
+		"\r\n";
 	std::string httpcReply;
-	if (getProtocolString() == "RTSP" && !supported) {
+	if (rtsp && client.getProtocolVersion() != "1.0") {
+		SI_LOG_ERROR("@#1: RTSP version not supported: @#2", method, client.getRawMessage());
+		httpcReply = StringConverter::stringFormat(RTSP_ERROR, "505 RTSP Version Not Supported",
+			satpi_version, cseq, "");
+	} else if (rtsp && !require.empty()) {
+		SI_LOG_ERROR("@#1: Option not supported: @#2", method, client.getRawMessage());
+		httpcReply = StringConverter::stringFormat(RTSP_ERROR, "551 Option Not Supported",
+			satpi_version, cseq, "Unsupported: " + require + "\r\n");
+	} else if (rtsp && !supported) {
 		SI_LOG_ERROR("@#1: Method not implemented: @#2", method, client.getRawMessage());
-		static const char* RTSP_NOT_IMPLEMENTED =
-			"RTSP/1.0 501 Not Implemented\r\n" \
-			"Server: satpi/@#1\r\n" \
-			"CSeq: @#2\r\n" \
-			"Public: OPTIONS, DESCRIBE, SETUP, PLAY, TEARDOWN\r\n" \
-			"\r\n";
-		httpcReply = StringConverter::stringFormat(RTSP_NOT_IMPLEMENTED, satpi_version, cseq);
+		httpcReply = StringConverter::stringFormat(RTSP_ERROR, "501 Not Implemented",
+			satpi_version, cseq, "Public: OPTIONS, DESCRIBE, SETUP, PLAY, TEARDOWN\r\n");
+	} else if (rtsp && method == "DESCRIBE" && !accept.empty() &&
+			accept.find("application/sdp") == std::string::npos &&
+			accept.find("application/*") == std::string::npos &&
+			accept.find("*/*") == std::string::npos) {
+		// DESCRIBE only has a SDP reply
+		SI_LOG_ERROR("@#1: Not acceptable: @#2", method, client.getRawMessage());
+		httpcReply = StringConverter::stringFormat(RTSP_ERROR, "406 Not Acceptable",
+			satpi_version, cseq, "");
 	} else if (sessionID.empty() && method == "OPTIONS") {
 		static const char* RTSP_OPTIONS_OK =
 			"RTSP/1.0 200 OK\r\n" \
