@@ -167,8 +167,19 @@ void HttpcServer::processStreamingRequest(SocketClient &client) {
 	const auto [feIndex, feID] = _streamManager.findFrontendIDWithStreamID(streamID);
 
 	const std::string method = client.getMethod();
+	const bool supported = method == "OPTIONS" || method == "DESCRIBE" || method == "SETUP" ||
+		method == "PLAY" || method == "TEARDOWN";
 	std::string httpcReply;
-	if (sessionID.empty() && method == "OPTIONS") {
+	if (getProtocolString() == "RTSP" && !supported) {
+		SI_LOG_ERROR("@#1: Method not implemented: @#2", method, client.getRawMessage());
+		static const char* RTSP_NOT_IMPLEMENTED =
+			"RTSP/1.0 501 Not Implemented\r\n" \
+			"Server: satpi/@#1\r\n" \
+			"CSeq: @#2\r\n" \
+			"Public: OPTIONS, DESCRIBE, SETUP, PLAY, TEARDOWN\r\n" \
+			"\r\n";
+		httpcReply = StringConverter::stringFormat(RTSP_NOT_IMPLEMENTED, satpi_version, cseq);
+	} else if (sessionID.empty() && method == "OPTIONS") {
 		static const char* RTSP_OPTIONS_OK =
 			"RTSP/1.0 200 OK\r\n" \
 			"Server: satpi/@#1\r\n" \
