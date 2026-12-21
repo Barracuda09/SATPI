@@ -64,7 +64,7 @@ const std::string HttpcServer::HTML_RESET_CONTENT       = "205 Reset Content";
 const std::string HttpcServer::HTML_NOT_FOUND           = "404 Not Found";
 const std::string HttpcServer::HTML_FORBIDDEN           = "403 Forbidden";
 const std::string HttpcServer::HTML_MOVED_PERMA         = "301 Moved Permanently";
-const std::string HttpcServer::HTML_REQUEST_TIMEOUT     = "408 Request Timeout";
+const std::string HttpcServer::HTML_INTERNAL_ERROR      = "500 Internal Server Error";
 const std::string HttpcServer::HTML_SESSION_NOT_FOUND   = "454 Session Not Found";
 const std::string HttpcServer::HTML_SERVICE_UNAVAILABLE = "503 Service Unavailable";
 
@@ -239,16 +239,16 @@ void HttpcServer::processStreamingRequest(SocketClient &client) {
 				httpcReply = streamClient->getSetupMethodReply(stream->getStreamID());
 
 				if (!stream->update(streamClient)) {
-					// something wrong here... send 408 error
-					getHtmlBodyNoContent(httpcReply, HTML_REQUEST_TIMEOUT, "", CONTENT_TYPE_VIDEO, cseq);
+					// the frontend could not be opened or tuned, send 500 error
+					getHtmlBodyNoContent(httpcReply, HTML_INTERNAL_ERROR, "", CONTENT_TYPE_VIDEO, cseq);
 					stream->teardown(streamClient);
 				}
 			} else if (method == "PLAY") {
 				httpcReply = streamClient->getPlayMethodReply(stream->getStreamID(), getRtspAddress());
 
 				if (!stream->update(streamClient)) {
-					// something wrong here... send 408 error
-					getHtmlBodyNoContent(httpcReply, HTML_REQUEST_TIMEOUT, "", CONTENT_TYPE_VIDEO, cseq);
+					// the frontend could not be opened or tuned, send 500 error
+					getHtmlBodyNoContent(httpcReply, HTML_INTERNAL_ERROR, "", CONTENT_TYPE_VIDEO, cseq);
 					stream->teardown(streamClient);
 				}
 			} else if (method == "TEARDOWN") {
