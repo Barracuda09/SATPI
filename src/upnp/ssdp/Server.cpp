@@ -25,6 +25,7 @@
 #include <Log.h>
 #include <Utils.h>
 
+#include <algorithm>
 #include <chrono>
 #include <climits>
 #include <thread>
@@ -301,7 +302,7 @@ void Server::sendGiveUpDeviceID(
 			"\r\n";
 
 	const std::string msg = StringConverter::stringFormat(UPNP_M_SEARCH_OK,
-		_announceTimeSec,
+		getMaxAge(),
 		_location,
 		_properties.getUPnPVersion(),
 		_properties.getUUID(),
@@ -362,7 +363,7 @@ void Server::sendDiscoverResponse(
 		"uuid:" + _properties.getUUID() + "::" + searchTarget;
 
 	const std::string msg = StringConverter::stringFormat(UPNP_M_SEARCH_OK,
-		_announceTimeSec,
+		getMaxAge(),
 		_location,
 		_properties.getUPnPVersion(),
 		searchTarget,
@@ -373,6 +374,11 @@ void Server::sendDiscoverResponse(
 		reinterpret_cast<sockaddr *>(&si_other), sizeof(si_other)) == -1) {
 		SI_LOG_PERROR("send");
 	}
+}
+
+std::size_t Server::getMaxAge() const {
+	// the announcements have to be sent at least twice within this time
+	return std::max<std::size_t>(1800, 2 * _announceTimeSec + 1);
 }
 
 void Server::sendAnnounce(SocketClient& udpMultiSend) {
@@ -391,7 +397,7 @@ void Server::sendAnnounce(SocketClient& udpMultiSend) {
 			"DEVICEID.SES.COM: @#6\r\n" \
 			"\r\n";
 	const std::string msgRoot = StringConverter::stringFormat(UPNP_ROOTDEVICE,
-		_announceTimeSec,
+		getMaxAge(),
 		_location,
 		_properties.getUPnPVersion(),
 		_properties.getUUID(),
@@ -418,7 +424,7 @@ void Server::sendAnnounce(SocketClient& udpMultiSend) {
 			"DEVICEID.SES.COM: @#6\r\n" \
 			"\r\n";
 	const std::string msgAlive = StringConverter::stringFormat(UPNP_ALIVE,
-		_announceTimeSec,
+		getMaxAge(),
 		_location,
 		_properties.getUUID(),
 		_properties.getUPnPVersion(),
@@ -445,7 +451,7 @@ void Server::sendAnnounce(SocketClient& udpMultiSend) {
 			"DEVICEID.SES.COM: @#6\r\n" \
 			"\r\n";
 	const std::string msgDevice = StringConverter::stringFormat(UPNP_DEVICE,
-		_announceTimeSec,
+		getMaxAge(),
 		_location,
 		_properties.getUPnPVersion(),
 		_properties.getUUID(),
