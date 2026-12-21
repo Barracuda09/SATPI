@@ -33,6 +33,7 @@
 	#include <input/dvb/FrontendDecryptInterface.h>
 #endif
 
+#include <algorithm>
 #include <random>
 #include <cmath>
 
@@ -213,16 +214,23 @@ std::string StreamManager::getSDPSessionLevelString(
 		const std::string& bindIPAddress,
 		const std::string& sessionID) const {
 	assert(!_streamVector.empty());
-	std::size_t dvb_s2 = 0u;
-	std::size_t dvb_t = 0u;
-	std::size_t dvb_t2 = 0u;
-	std::size_t dvb_c = 0u;
-	std::size_t dvb_c2 = 0u;
+	std::size_t sat = 0u;
+	std::size_t terr = 0u;
+	std::size_t cable = 0u;
 	for (SpStream stream : _streamVector) {
+		std::size_t dvb_s2 = 0u;
+		std::size_t dvb_t = 0u;
+		std::size_t dvb_t2 = 0u;
+		std::size_t dvb_c = 0u;
+		std::size_t dvb_c2 = 0u;
 		stream->addDeliverySystemCount(dvb_s2, dvb_t, dvb_t2, dvb_c, dvb_c2);
+		// a frontend with DVB-T and DVB-T2 (or DVB-C and DVB-C2) is one frontend
+		sat   += dvb_s2;
+		terr  += std::max(dvb_t, dvb_t2);
+		cable += std::max(dvb_c, dvb_c2);
 	}
 	std::string sessionNameString = StringConverter::stringFormat("@#1,@#2,@#3",
-			dvb_s2, dvb_t + dvb_t2, dvb_c + dvb_c2);
+			sat, terr, cable);
 
 	static const char* SDP_SESSION_LEVEL =
 		"v=0\r\n" \
