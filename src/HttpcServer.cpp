@@ -172,7 +172,8 @@ void HttpcServer::processStreamingRequest(SocketClient &client) {
 		method == "PLAY" || method == "TEARDOWN";
 	const bool rtsp = getProtocolString() == "RTSP";
 	const std::string require = headers.getFieldParameter("Require");
-	const std::string accept = headers.getFieldParameter("Accept");
+	// The media types are not case sensitive (Application/SDP is the same as application/sdp)
+	const std::string accept = StringConverter::stringToLower(headers.getFieldParameter("Accept"));
 	static const char* RTSP_ERROR =
 		"RTSP/1.0 @#1\r\n" \
 		"Server: satpi/@#2\r\n" \
