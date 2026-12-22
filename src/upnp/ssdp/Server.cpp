@@ -217,7 +217,7 @@ void Server::checkReply(
 				unsigned int otherDeviceID = 0;
 				if (toDeviceID(deviceID, otherDeviceID)) {
 					StringVector server = StringConverter::split(headers.getFieldParameter("SERVER"), " ");
-					checkDefendDeviceID(otherDeviceID, ipAddress, (server.size() > 2) ? server[2] : "Unkown");
+					checkDefendDeviceID(otherDeviceID, ipAddress, (server.size() > 2) ? server[2] : "Unknown");
 				}
 			}
 		} else if (method == "M-SEARCH") {
@@ -231,13 +231,15 @@ void Server::checkReply(
 				StringVector userAgent = StringConverter::split(headers.getFieldParameter("USER-AGENT"), " ");
 				if (st == "urn:ses-com:device:SatIPServer:1") {
 					sendSATIPClientDiscoverResponse(
-						udpMultiSend, si_other, ipAddress, (userAgent.size() > 2) ? userAgent[2] : "Unkown");
+						udpMultiSend, si_other, ipAddress, (userAgent.size() > 2) ? userAgent[2] : "Unknown");
 				} else if (st == "upnp:rootdevice") {
 					sendRootDeviceDiscoverResponse(
-						udpMultiSend, si_other, ipAddress, (userAgent.size() > 2) ? userAgent[2] : "Unkown");
+						udpMultiSend, si_other, ipAddress, (userAgent.size() > 2) ? userAgent[2] : "Unknown");
 				} else if (st == "ssdp:all") {
-					SI_LOG_INFO("Client @#1 [@#2]: searches for all devices, sending replies back",
-						ipAddress, (userAgent.size() > 2) ? userAgent[2] : "Unkown");
+					if (_searchLog.allow(ipAddress + " " + st)) {
+						SI_LOG_INFO("Client @#1 [@#2]: searches for all devices, sending replies back",
+							ipAddress, (userAgent.size() > 2) ? userAgent[2] : "Unknown");
+					}
 					sendDiscoverResponse(udpMultiSend, "upnp:rootdevice", si_other);
 					sendDiscoverResponse(udpMultiSend, "uuid:" + uuid, si_other);
 					sendDiscoverResponse(udpMultiSend, "urn:ses-com:device:SatIPServer:1", si_other);
@@ -326,7 +328,9 @@ void Server::sendSATIPClientDiscoverResponse(
 		sockaddr_in &si_other,
 		const std::string &ip_addr,
 		const std::string& userAgent) {
-	SI_LOG_INFO("SAT>IP Client @#1 [@#2]: tries to discover the network, sending reply back", ip_addr, userAgent);
+	if (_searchLog.allow(ip_addr + " urn:ses-com:device:SatIPServer:1")) {
+		SI_LOG_INFO("SAT>IP Client @#1 [@#2]: tries to discover the network, sending reply back", ip_addr, userAgent);
+	}
 
 	sendDiscoverResponse(udpMultiSend, "urn:ses-com:device:SatIPServer:1", si_other);
 }
@@ -336,7 +340,9 @@ void Server::sendRootDeviceDiscoverResponse(
 		sockaddr_in &si_other,
 		const std::string &ip_addr,
 		const std::string& userAgent) {
-	SI_LOG_INFO("Root Device Client @#1 [@#2]: tries to discover the network, sending reply back", ip_addr, userAgent);
+	if (_searchLog.allow(ip_addr + " upnp:rootdevice")) {
+		SI_LOG_INFO("Root Device Client @#1 [@#2]: tries to discover the network, sending reply back", ip_addr, userAgent);
+	}
 
 	sendDiscoverResponse(udpMultiSend, "upnp:rootdevice", si_other);
 }

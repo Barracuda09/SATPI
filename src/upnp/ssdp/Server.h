@@ -21,6 +21,7 @@
 #define UPNP_SSDP_SSDP_SERVER_H_INCLUDE UPNP_SSDP_SSDP_SERVER_H_INCLUDE
 
 #include <FwDecl.h>
+#include <base/LogThrottle.h>
 #include <base/Mutex.h>
 #include <base/ThreadBase.h>
 #include <base/XMLSupport.h>
@@ -133,6 +134,9 @@ class Server :
 		using ServerMap = std::map<int, std::string>;
 
 		ServerMap _servers;
+
+		/// A router can search for devices every minute, log that not every time
+		base::LogThrottle _searchLog;
 
 		base::Mutex _mutex;
 		const Properties &_properties;

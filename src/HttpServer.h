@@ -21,6 +21,7 @@
 #define HTTP_SERVER_H_INCLUDE HTTP_SERVER_H_INCLUDE
 
 #include <FwDecl.h>
+#include <base/LogThrottle.h>
 #include <base/ThreadBase.h>
 #include <HttpcServer.h>
 
@@ -75,6 +76,8 @@ class HttpServer :
 
 		base::XMLSupport &_xml;
 
+		/// A client (a router, for example) can ask for the same file every minute
+		base::LogThrottle _requestedLog;
 };
 
 #endif // HTTP_SERVER_H_INCLUDE
