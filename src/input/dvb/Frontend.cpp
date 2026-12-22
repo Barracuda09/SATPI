@@ -32,6 +32,7 @@
 #include <input/dvb/delivery/DVBT.h>
 #include <input/dvb/delivery/DiSEqc.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cerrno>
 #include <thread>
@@ -350,6 +351,10 @@ bool Frontend::monitorSignal(const bool showStatus) {
 		uint16_t snr = 0;
 		uint32_t ber = 0;
 		uint32_t ublocks = 0;
+		// Values the new API does not give are read with the old API calls
+		bool oldStrength = true;
+		bool oldSnr = true;
+		bool oldBer = true;
 
 #  if FULL_DVB_API_VERSION >= 0x050A
 		if (!_oldApiCallStats) {
@@ -369,64 +374,69 @@ bool Frontend::monitorSignal(const bool showStatus) {
 
 			if (ioctl(_fd_fe, FE_GET_PROPERTY, &cmdseq) == -1) {
 				SI_LOG_PERROR("Frontend: @#1, FE_GET_PROPERTY failed", _feID);
-			}
-
-			const auto strengthScale = cmdseq.props[0].u.st.stat[0].scale;
-			switch (strengthScale) {
-				case FE_SCALE_DECIBEL:
-					strength = cmdseq.props[0].u.st.stat[0].svalue * 0.0001;
-					break;
-				case FE_SCALE_RELATIVE:
-					strength = (static_cast<uint32_t>(cmdseq.props[0].u.st.stat[0].uvalue) * 100) >> 16;
-					break;
-				case FE_SCALE_NOT_AVAILABLE:
-				default:
-					_oldApiCallStats = true;
-					break;
-			}
-			const auto cnrScale = cmdseq.props[1].u.st.stat[0].scale;
-			switch (cnrScale) {
-				case FE_SCALE_DECIBEL:
-					snr = cmdseq.props[1].u.st.stat[0].svalue * 0.0001;
-					break;
-				case FE_SCALE_RELATIVE:
-					snr = (static_cast<uint32_t>(cmdseq.props[1].u.st.stat[0].uvalue) * 100) >> 16;
-					break;
-				case FE_SCALE_NOT_AVAILABLE:
-				default:
-					_oldApiCallStats = true;
-					break;
-			}
-			const auto berScale = cmdseq.props[2].u.st.stat[0].scale;
-			switch (berScale) {
-				case FE_SCALE_DECIBEL:
-				case FE_SCALE_RELATIVE:
-				case FE_SCALE_COUNTER:
-					ber = cmdseq.props[2].u.st.stat[0].uvalue & 0x7FFF;
-					break;
-				case FE_SCALE_NOT_AVAILABLE:
-				default:
-					ber = 0;
-					break;
+			} else {
+				// Not available is normal without a lock
+				const auto &strengthStat = p[0].u.st.stat[0];
+				if (p[0].u.st.len > 0) {
+					switch (strengthStat.scale) {
+						case FE_SCALE_DECIBEL:
+							// In 0.001 dBm, the spec gives -65 dBm as 32 and -25 dBm as 224
+							strength = std::clamp<int64_t>(32 + ((strengthStat.svalue + 65000) * 48) / 10000, 0, 255);
+							oldStrength = false;
+							break;
+						case FE_SCALE_RELATIVE:
+							strength = (strengthStat.uvalue * 240) / 0xffff;
+							oldStrength = false;
+							break;
+						default:
+							break;
+					}
+				}
+				const auto &cnrStat = p[1].u.st.stat[0];
+				if (p[1].u.st.len > 0) {
+					switch (cnrStat.scale) {
+						case FE_SCALE_DECIBEL:
+							// In 0.001 dB, 0 dB gives 0 and 25 dB or more gives 15
+							snr = std::clamp<int64_t>((cnrStat.svalue * 15) / 25000, 0, 15);
+							oldSnr = false;
+							break;
+						case FE_SCALE_RELATIVE:
+							snr = (cnrStat.uvalue * 15) / 0xffff;
+							oldSnr = false;
+							break;
+						default:
+							break;
+					}
+				}
+				const auto &berStat = p[2].u.st.stat[0];
+				if (p[2].u.st.len > 0) {
+					switch (berStat.scale) {
+						case FE_SCALE_DECIBEL:
+						case FE_SCALE_RELATIVE:
+						case FE_SCALE_COUNTER:
+							ber = berStat.uvalue & 0x7FFF;
+							oldBer = false;
+							break;
+						default:
+							break;
+					}
+				}
 			}
 		}
 #  endif
-		if (_oldApiCallStats) {
-			// some frontends might not support all these ioctls
-			if (::ioctl(_fd_fe, FE_READ_SIGNAL_STRENGTH, &strength) != 0) {
-				strength = 0;
-			}
-			if (::ioctl(_fd_fe, FE_READ_SNR, &snr) != 0) {
-				snr = 0;
-			}
-			if (::ioctl(_fd_fe, FE_READ_BER, &ber) != 0) {
-				ber = 0;
-			}
-			if (::ioctl(_fd_fe, FE_READ_UNCORRECTED_BLOCKS, &ublocks) != 0) {
-				ublocks = 0;
-			}
-			strength = (strength * 240) / 0xffff;
-			snr = (snr * 15) / 0xffff;
+		// some frontends might not support all these ioctls
+		uint16_t value = 0;
+		if (oldStrength && ::ioctl(_fd_fe, FE_READ_SIGNAL_STRENGTH, &value) == 0) {
+			strength = (value * 240) / 0xffff;
+		}
+		if (oldSnr && ::ioctl(_fd_fe, FE_READ_SNR, &value) == 0) {
+			snr = (value * 15) / 0xffff;
+		}
+		if (oldBer && ::ioctl(_fd_fe, FE_READ_BER, &ber) != 0) {
+			ber = 0;
+		}
+		if (::ioctl(_fd_fe, FE_READ_UNCORRECTED_BLOCKS, &ublocks) != 0) {
+			ublocks = 0;
 		}
 
 		// Print Status
