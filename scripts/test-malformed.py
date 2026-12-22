@@ -248,6 +248,48 @@ class Satpi:
 			('239.255.255.250', 1900))
 		sock.close()
 
+	def uuid(self):
+		"""The UUID of SatPI (the UDN in desc.xml), or '' when it is not known"""
+		try:
+			with urllib.request.urlopen(self.url('/desc.xml'), timeout=10) as response:
+				found = re.search(r'<UDN>\s*uuid:([^<\s]+)\s*</UDN>', response.read().decode(), re.I)
+				if found:
+					return found.group(1)
+		except Exception:
+			pass
+		return ''
+
+	def ssdp_search(self, target, wait=2.0):
+		"""Send a M-SEARCH for 'target' and return the replies: a list of dicts with the headers
+		(the names in capitals). The replies are sent back to this socket (unicast)."""
+		sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+		sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)
+		if self.iface:
+			sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(self.iface))
+		sock.bind((self.iface or '', 0))
+		message = ('M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: "ssdp:discover"\r\n'
+			'MX: 1\r\nST: %s\r\nUSER-AGENT: Linux/1.0 UPnP/1.1 test-malformed\r\n\r\n' % target)
+		sock.sendto(message.encode(), ('239.255.255.250', 1900))
+		replies = []
+		deadline = time.time() + wait
+		while True:
+			remaining = deadline - time.time()
+			if remaining <= 0:
+				break
+			sock.settimeout(remaining)
+			try:
+				data, _ = sock.recvfrom(65536)
+			except socket.timeout:
+				break
+			headers = {}
+			for line in data.decode('latin-1').split('\r\n')[1:]:
+				if ':' in line:
+					name, value = line.split(':', 1)
+					headers[name.strip().upper()] = value.strip()
+			replies.append(headers)
+		sock.close()
+		return replies
+
 
 # --- Malformed TS data: PAT, PMT, SDT, NIT, CAT and EIT tables, over the streamer input
 
@@ -707,6 +749,15 @@ def build_tests(satpi, args):
 				return 'a file outside of the web directory was returned'
 		add('HTTP path %s' % path, traversal)
 
+	# --- HTTP: percent codes in the path (a code from %80 to %FF, a code that is not hex, a cut off code)
+	def percent_paths():
+		paths = ['/%C3%A9', '/%c3%a9', '/%1G', '/%', '/%C', '/%C3%', '/%%C3', '/%FF%FE%00', '/' + '%C3' * 5000]
+		for path in paths:
+			code = status(satpi.get(path))
+			if code not in (400, 403, 404):
+				return '%s: expected 400, 403 or 404, got %d' % (path[:40], code)
+	add('HTTP percent codes (%C3%A9, %1G, %, ...)', percent_paths)
+
 	# --- HTTP: stop and restart (never with the header, that would really stop SatPI)
 	for path in ('/STOP', '/RESTART'):
 		def without_header(p=path):
@@ -747,10 +798,44 @@ def build_tests(satpi, args):
 	add('RTSP OPTIONS CSeq abc', lambda: satpi.rtsp('OPTIONS', '*', ['CSeq: abc']))
 	add('RTSP OPTIONS CSeq 99999999999', lambda: satpi.rtsp('OPTIONS', '*', ['CSeq: 99999999999']))
 	add('RTSP DESCRIBE', lambda: satpi.rtsp('DESCRIBE', 'rtsp://x/', ['CSeq: 1']))
-	add('RTSP PLAY unknown session', lambda: satpi.rtsp('PLAY', 'rtsp://x/stream=1',
-		['CSeq: 1', 'Session: 99999999999']))
-	add('RTSP TEARDOWN unknown session', lambda: satpi.rtsp('TEARDOWN', 'rtsp://x/stream=99999999999',
-		['CSeq: 1', 'Session: abc']))
+
+	def expect(name, code, method='OPTIONS', uri='*', headers=('CSeq: 1',), raw=None, text=None):
+		"""A RTSP request that must get this status (and a text in the reply). 'raw' is sent as it is."""
+		def check():
+			reply = satpi.tcp(satpi.rtsp_port, raw) if raw else satpi.rtsp(method, uri, list(headers))
+			got = status(reply)
+			if got != code:
+				return 'expected %d, got %d' % (code, got)
+			if text is not None and text not in reply:
+				return 'the reply does not have %r' % text
+		add(name, check)
+
+	# A session that does not exist (a timeout, for example): the client has to make a new one
+	expect('RTSP PLAY unknown session (454)', 454, 'PLAY', 'rtsp://x/stream=1',
+		('CSeq: 1', 'Session: 99999999999'))
+	expect('RTSP TEARDOWN unknown session (454)', 454, 'TEARDOWN', 'rtsp://x/stream=99999999999',
+		('CSeq: 1', 'Session: abc'))
+	# What SatPI does not support gets an answer, the client must not wait for it
+	expect('RTSP version 2.0 (505)', 505, raw=b'OPTIONS * RTSP/2.0\r\nCSeq: 1\r\n\r\n')
+	expect('RTSP version 9.9 (505)', 505, raw=b'DESCRIBE rtsp://x/ RTSP/9.9\r\nCSeq: 1\r\n\r\n')
+	expect('RTSP Require header (551)', 551, 'OPTIONS', '*', ('CSeq: 1', 'Require: play.basic'),
+		text=b'Unsupported: play.basic')
+	# The text of a header comes back in the reply, @# codes in it must stay as they are
+	expect('RTSP Require header with @# codes (551)', 551, 'OPTIONS', '*',
+		('CSeq: 1', 'Require: @#1@#2@#3@#9'), text=b'Unsupported: @#1@#2@#3@#9')
+	expect('RTSP GET_PARAMETER (501)', 501, 'GET_PARAMETER', 'rtsp://x/stream=1', ('CSeq: 1',),
+		text=b'Public: OPTIONS, DESCRIBE, SETUP, PLAY, TEARDOWN')
+	expect('RTSP DESCRIBE, Accept text/html (406)', 406, 'DESCRIBE', 'rtsp://x/',
+		('CSeq: 1', 'Accept: text/html'))
+
+	def describe_accept():
+		# The media type is not case sensitive, and */* and application/* are fine
+		for accept in ('Application/SDP', 'application/sdp', 'application/*', '*/*',
+				'text/html, application/sdp'):
+			code = status(satpi.rtsp('DESCRIBE', 'rtsp://x/', ['CSeq: 1', 'Accept: ' + accept]))
+			if code == 406:
+				return 'DESCRIBE with Accept: %s got 406' % accept
+	add('RTSP DESCRIBE, Accept with SDP (not 406)', describe_accept)
 	add('RTSP SETUP client_port 99999999999', lambda: satpi.rtsp_setup(base,
 		['CSeq: 1', 'Transport: RTP/AVP;unicast;client_port=99999999999-5']))
 	add('RTSP SETUP client_port 0', lambda: satpi.rtsp_setup(base,
@@ -783,6 +868,42 @@ def build_tests(satpi, args):
 					'M-SEARCH * HTTP/1.1\r\nDEVICEID.SES.COM: 77\r\n\r\n'),
 				('garbage', bytes(range(256)) * 4 + b'\r\n\r\n')):
 			add('SSDP ' + name, lambda m=message: satpi.ssdp(m))
+
+		def search_replies():
+			# What SatPI answers to a search: ST and USN of every reply, and the max-age. A search
+			# that gets no answer at all (the multicast does not arrive) is not checked.
+			uuid = satpi.uuid()
+			if not uuid:
+				return 'the UUID of SatPI is not known (no <UDN> in desc.xml)'
+			wanted = {
+				'upnp:rootdevice': ['upnp:rootdevice'],
+				'urn:ses-com:device:SatIPServer:1': ['urn:ses-com:device:SatIPServer:1'],
+				'uuid:' + uuid: ['uuid:' + uuid],
+				'ssdp:all': ['upnp:rootdevice', 'uuid:' + uuid, 'urn:ses-com:device:SatIPServer:1']}
+			problems = []
+			answered = False
+			for target, expected in wanted.items():
+				# Other devices can answer too, only the replies of SatPI (its UUID) count
+				replies = {(r.get('ST'), r.get('USN')): r for r in satpi.ssdp_search(target)
+					if uuid in r.get('USN', '')}
+				if not replies:
+					continue
+				answered = True
+				found = sorted(st or '' for st, _ in replies)
+				if found != sorted(expected):
+					problems.append('%s: replies with ST %s, expected %s' % (target, found, sorted(expected)))
+				for (st, usn), reply in replies.items():
+					right = 'uuid:' + uuid if (st or '').startswith('uuid:') else 'uuid:%s::%s' % (uuid, st)
+					if usn != right:
+						problems.append('%s: USN is %s, expected %s' % (target, usn, right))
+					age = re.search(r'max-age\s*=\s*(\d+)', reply.get('CACHE-CONTROL', ''))
+					if not age or int(age.group(1)) < 1800:
+						problems.append('%s: CACHE-CONTROL is %r, expected max-age of 1800 or more'
+							% (target, reply.get('CACHE-CONTROL')))
+			if not answered:
+				print('SSDP: no reply to any search, the multicast does not arrive (see --iface), not checked')
+			return '; '.join(problems) if problems else None
+		add('SSDP search replies (ssdp:all, rootdevice, uuid, SatIPServer)', search_replies)
 
 	# --- A client that is too slow (SatPI gives up after about 15 seconds)
 	if args.slow:
