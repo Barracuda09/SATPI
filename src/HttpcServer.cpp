@@ -243,6 +243,12 @@ void HttpcServer::processStreamingRequest(SocketClient &client) {
 					// the frontend could not be opened or tuned, send 500 error
 					getHtmlBodyNoContent(httpcReply, HTML_INTERNAL_ERROR, "", CONTENT_TYPE_VIDEO, cseq);
 					stream->teardown(streamClient);
+				} else if (sessionID.empty() && client.isClosedByPeer()) {
+					// The client did not wait for the reply, so it does not know this new session.
+					// (A client that only closed its sending side looks the same)
+					SI_LOG_INFO("Client @#1 is gone before the reply of SETUP", client.getIPAddressOfSocket());
+					getHtmlBodyNoContent(httpcReply, HTML_INTERNAL_ERROR, "", CONTENT_TYPE_VIDEO, cseq);
+					stream->teardown(streamClient);
 				}
 			} else if (method == "PLAY") {
 				httpcReply = streamClient->getPlayMethodReply(stream->getStreamID(), getRtspAddress());

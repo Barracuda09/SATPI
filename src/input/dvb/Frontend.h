@@ -22,6 +22,8 @@
 
 #include <Defs.h>
 #include <FwDecl.h>
+#include <base/Mutex.h>
+#include <base/StopWatch.h>
 #include <input/Device.h>
 #include <input/Transformation.h>
 #include <input/dvb/delivery/System.h>
@@ -31,11 +33,11 @@
 #include <decrypt/dvbapi/ClientProperties.h>
 #endif
 
+#include <atomic>
 #include <chrono>
 #include <string>
 
 FW_DECL_NS1(input, DeviceData);
-FW_DECL_NS1(base, StopWatch);
 FW_DECL_NS3(input, dvb, delivery, System);
 
 FW_DECL_SP_NS2(decrypt, dvbapi, Client);
@@ -203,6 +205,9 @@ class Frontend :
 
 		virtual bool monitorSignal(bool showStatus) final;
 
+		/// Tune once more with pilot/fec/rolloff on auto, when there is still no lock
+		virtual void retryTune() final;
+
 		virtual bool hasDeviceFrequencyChanged() const final;
 
 		virtual void parseStreamString(const TransportParamVector& params) final;
@@ -257,6 +262,10 @@ class Frontend :
 	private:
 
 		bool _tuned;
+		std::atomic<bool> _retryTune;
+		int _retryTuneCnt;
+		base::StopWatch _retryTuneTime;
+		base::Mutex _tuneMutex;
 		int _fd_fe;
 		int _fd_dmx;
 		std::string _path_to_fe;

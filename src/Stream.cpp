@@ -470,6 +470,7 @@ void Stream::executeStreamClientWriter() {
 bool Stream::threadExecuteDeviceMonitor() {
 	// check do we need to update Device monitor signals
 	_signalLock = _device->monitorSignal(false);
+	_device->retryTune();
 	const unsigned long interval = 200 * _rtcpSignalUpdate;
 
 	const std::string desc = _device->attributeDescribeString();
