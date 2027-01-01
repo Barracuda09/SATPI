@@ -59,6 +59,11 @@ static constexpr unsigned int DEFAULT_DVR_BUFFER_SIZE       = 3;
 static constexpr unsigned int MAX_DVR_BUFFER_SIZE           = 3 * 10;
 static constexpr unsigned long MAX_WAIT_ON_LOCK_TIMEOUT     = 3500;
 static constexpr unsigned long DEFAULT_WAIT_ON_LOCK_TIMEOUT = 1000;
+// Time a slow frontend still has to lock, before it is tuned again (in ms)
+static constexpr unsigned long RETRY_TUNE_DELAY             = 1000;
+static constexpr int MAX_RETRY_TUNE                         = 3;
+// Tuners can share a cable or a root tuner, so only one may send DiSEqC commands
+static const base::Mutex DISEQC_MUTEX;
 // Maximum time to wait for data in 'isDataAvailable'. Keep this well below the 100 ms
 // in which the SAT>IP server must send (at least) an RTP packet when there is no data.
 static constexpr int DATA_POLL_TIMEOUT_MS                   = 50;
@@ -75,6 +80,8 @@ Frontend::Frontend(
 		const std::string &dmx) :
 	Device(index),
 	_tuned(false),
+	_retryTune(false),
+	_retryTuneCnt(0),
 	_fd_fe(-1),
 	_fd_dmx(-1),
 	_path_to_fe(fe),
@@ -222,6 +229,7 @@ void Frontend::doAddToXML(std::string &xml) const {
 }
 
 void Frontend::doFromXML(const std::string &xml) {
+	base::MutexLock lock(_tuneMutex);
 	std::string element;
 	// The same ranges as the Web-GUI, a value that is not usable is ignored
 	int value = 0;
@@ -458,6 +466,7 @@ bool Frontend::hasDeviceFrequencyChanged() const {
 }
 
 void Frontend::parseStreamString(const TransportParamVector& params) {
+	base::MutexLock lock(_tuneMutex);
 	SI_LOG_INFO("Frontend: @#1, Parsing transport parameters...", _feID);
 
 	// Do we need to transform this request?
@@ -469,6 +478,7 @@ void Frontend::parseStreamString(const TransportParamVector& params) {
 }
 
 bool Frontend::update() {
+	base::MutexLock lock(_tuneMutex);
 	SI_LOG_INFO("Frontend: @#1, Updating frontend...", _feID);
 	base::StopWatch sw;
 	sw.start();
@@ -476,10 +486,15 @@ bool Frontend::update() {
 	if (_frontendData.hasDeviceFrequencyChanged()) {
 		_frontendData.resetDeviceFrequencyChanged();
 		_tuned = false;
+		_retryTune = false;
 		// Close active PIDs
 		closeActivePIDFilters();
 		closeDMX();
-		closeFE();
+		{
+			// An other tuner can be using this one as root tuner
+			base::MutexLock diseqcLock(DISEQC_MUTEX);
+			closeFE();
+		}
 		// After close wait a moment before opening it again
 		std::this_thread::sleep_for(std::chrono::milliseconds(50));
 	}
@@ -495,9 +510,13 @@ bool Frontend::update() {
 }
 
 bool Frontend::teardown() {
+	base::MutexLock lock(_tuneMutex);
 	// Close active PIDs
 	closeActivePIDFilters();
 	_tuned = false;
+	_retryTune = false;
+	// An other tuner can be using this one as root tuner
+	base::MutexLock diseqcLock(DISEQC_MUTEX);
 	// Do teardown of frontends before closing FE
 	for (const input::dvb::delivery::UpSystem& deliverySystem : _deliverySystem) {
 		deliverySystem->teardown(_fd_fe);
@@ -825,6 +844,7 @@ void Frontend::closeDMX() {
 }
 
 bool Frontend::tune() {
+	base::MutexLock lock(DISEQC_MUTEX);
 	const input::InputSystem delsys = _frontendData.getDeliverySystem();
 	for (input::dvb::delivery::UpSystem& system : _deliverySystem) {
 		if (system->isCapableOf(delsys)) {
@@ -894,22 +914,54 @@ bool Frontend::setupAndTune() {
 		// Clients can forward stale channel list hints that prevent the demod
 		// from locking (e.g. DVBViewer sends 'plts=off' on pilots-on
 		// transponders; combined with an explicit 'fec' this restricts the
-		// demod search too much). Retry once with the hints relaxed to AUTO
-		// so the demod performs a full blind search.
-		if (!locked && _frontendData.hasExplicitTuningHints()) {
-			SI_LOG_INFO("Frontend: @#1, No lock with explicit hints, retuning with pilot/fec/rolloff set to auto...", _feID);
-			_frontendData.relaxTuningHints();
-			_tuned = false;
-			if (tune()) {
-				_tuned = true;
-				sw.start();
-				SI_LOG_INFO("Frontend: @#1, Tuned (auto retry), waiting on lock...", _feID);
-				std::this_thread::sleep_for(std::chrono::milliseconds(300));
-				waitForFrontendLock(sw);
-			}
-		}
+		// demod search too much). The monitor thread tries it once more with
+		// the hints on AUTO, so the client does not have to wait for it.
+		_retryTune = !locked && _frontendData.hasExplicitTuningHints();
+		_retryTuneCnt = 0;
+		_retryTuneTime.start();
 	}
 	return _tuned;
+}
+
+void Frontend::retryTune() {
+	// Do not wait on an other thread that is tuning, when there is nothing to do
+	if (!_retryTune) {
+		return;
+	}
+	base::MutexLock lock(_tuneMutex);
+	if (!_retryTune || _fd_fe == -1 || _retryTuneTime.getIntervalMS() < RETRY_TUNE_DELAY) {
+		return;
+	}
+	_retryTune = false;
+	// An other channel is requested, update() will tune to it
+	if (_frontendData.hasDeviceFrequencyChanged()) {
+		return;
+	}
+	// It could be locked by now
+	fe_status_t status{};
+	if (::ioctl(_fd_fe, FE_READ_STATUS, &status) == 0 && (status & FE_HAS_LOCK)) {
+		_tuned = true;
+		return;
+	}
+	// Do not wait on an other tuner, try it again the next time
+	if (!DISEQC_MUTEX.tryLock(0)) {
+		_retryTune = true;
+		return;
+	}
+	base::MutexLock diseqcLock(DISEQC_MUTEX);
+	DISEQC_MUTEX.unlock();
+	SI_LOG_INFO("Frontend: @#1, No lock with explicit hints, retuning with pilot/fec/rolloff set to auto...", _feID);
+	_frontendData.relaxTuningHints();
+	if (!tune()) {
+		// Try it again later, or with the next request
+		_tuned = false;
+		++_retryTuneCnt;
+		_retryTune = _retryTuneCnt < MAX_RETRY_TUNE;
+		_retryTuneTime.start();
+		SI_LOG_ERROR("Frontend: @#1, Retuning failed", _feID);
+		return;
+	}
+	_tuned = true;
 }
 
 }

@@ -156,10 +156,14 @@ void FrontendData::doParseStreamString(const FeID id, const TransportParamVector
 			}
 		}
 	}
-	_plpId = NO_STREAM_ID;
-	_isId = NO_STREAM_ID;
-	_plsCode = DEFAULT_GOLD_CODE;
-	_plsMode = PlsMode::Gold;
+	// A request without frequency (for example only pids=) keeps the values of the channel
+	if (reqFreq != -1.0) {
+		_plpId = NO_STREAM_ID;
+		_isId = NO_STREAM_ID;
+		_plsCode = DEFAULT_GOLD_CODE;
+		_plsMode = PlsMode::Gold;
+		_src = 1;
+	}
 	const int isId = params.getIntParameter("isi");
 	if (isId != -1) {
 		if (_isId != isId) {
@@ -216,7 +220,6 @@ void FrontendData::doParseStreamString(const FeID id, const TransportParamVector
 			_pol = Lnb::Polarization::CircularRight;
 		}
 	}
-	_src = 1; // default value
 	const int src = params.getIntParameter("src");
 	if (src >= 1 && src <= 255) {
 		_src = src;

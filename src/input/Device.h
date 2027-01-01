@@ -91,6 +91,9 @@ class Device :
 		/// @return true meaning there is a Signal Lock
 		virtual bool monitorSignal(bool showStatus) = 0;
 
+		/// Tune once more, when that is needed. Only for the monitor thread
+		virtual void retryTune() {}
+
 		/// This indicates that the frequency (or pol) has changed, so some actions
 		/// are required
 		/// @return true meaning the frequency (or pol) has changed

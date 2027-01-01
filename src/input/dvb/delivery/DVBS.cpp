@@ -174,6 +174,9 @@ namespace input::dvb::delivery {
 		if (_diseqc != nullptr &&
 			!_diseqc->sendDiseqc(feFDDiseqc, _feID, freq, frontendData.getDiSEqcSource() - 1, frontendData.getPolarization())) {
 			SI_LOG_ERROR("Frontend: @#1, sendDiseqc FAILED", _feID);
+			if (feFDDiseqc != feFD) {
+				::close(feFDDiseqc);
+			}
 			return false;
 		}
 		SI_LOG_DEBUG("Frontend: @#1, sendDiseqc OK, freq after IF conversion: @#2", _feID, freq);

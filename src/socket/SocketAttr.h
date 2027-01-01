@@ -113,6 +113,9 @@ class SocketAttr {
 		///
 		ssize_t recvDatafrom(void* buf, std::size_t len, int flags);
 
+		/// Did the other side close the connection of this (TCP) Socket
+		bool isClosedByPeer() const;
+
 		/// bind the socket to the port number
 		bool bind();
 

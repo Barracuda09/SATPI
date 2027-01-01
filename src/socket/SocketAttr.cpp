@@ -285,6 +285,13 @@
 		return size;
 	}
 
+	bool SocketAttr::isClosedByPeer() const {
+		pollfd pfd{};
+		pfd.fd = _fd;
+		pfd.events = POLLRDHUP;
+		return ::poll(&pfd, 1, 0) > 0 && (pfd.revents & (POLLRDHUP | POLLHUP | POLLERR)) != 0;
+	}
+
 	int SocketAttr::getFD() const {
 		return _fd;
 	}
